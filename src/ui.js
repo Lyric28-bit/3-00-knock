@@ -1,7 +1,7 @@
 // Words on the screen: title, ledger, prompts, the dead's list of tricks, the report at sunrise.
 // Everything a player typed goes in as plain text, never as HTML.
 import { CONFIG } from './config.js';
-import { COATS, UPGRADES, PERKS, TRICKS, TUNE } from './tuning.js';
+import { COATS, PERKS, TRICKS } from './tuning.js';
 import { settings, saveSettings, KEYS, KEY_NAMES, keyName } from './settings.js';
 import { VERSION } from './version.js';
 
@@ -20,11 +20,11 @@ const HOW = { listener: 'found by what listens', tall: 'picked up by something t
 export class UI {
   constructor(root) {
     this.root = root; this.blocking = true; this.panels = {};
-    this.dot = el('.dot'); this.prompt = el('.prompt'); this.sayEl = el('.say'); this.card = el('.card'); this.black = el('.black', { style: { opacity: 0 } });
+    this.dot = el('.dot'); this.prompt = el('.prompt'); this.sayEl = el('.say'); this.subEl = el('.sub'); this.card = el('.card'); this.black = el('.black', { style: { opacity: 0 } });
     this.ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); this.ring.setAttribute('viewBox', '0 0 46 46'); this.ring.setAttribute('class', 'ring');
     this.arc = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); for (const [k, v] of [['cx', 23], ['cy', 23], ['r', 20], ['pathLength', 100], ['stroke-dasharray', '0 100']]) this.arc.setAttribute(k, v); this.ring.append(this.arc);
     this.fear = el('.fear', {}, el('i')); this.crewEl = el('.crew'); this.wheel = el('.wheel');
-    root.append(this.black, this.dot, this.ring, this.prompt, this.sayEl, this.card, this.fear, this.crewEl, this.wheel);
+    root.append(this.black, this.dot, this.ring, this.prompt, this.sayEl, this.subEl, this.card, this.fear, this.crewEl, this.wheel);
     for (const e of [this.dot, this.ring, this.fear, this.crewEl, this.wheel]) e.style.display = 'none';
   }
   panel(name, node) { this.panels[name]?.remove(); if (node) { this.panels[name] = node; this.root.append(node); } else delete this.panels[name]; this.blocking = !!(this.panels.title || this.panels.ledger || this.panels.menu || this.panels.end); this.onBlock?.(this.blocking); }
@@ -57,7 +57,7 @@ export class UI {
       el('p', {}, 'Loot the houses, get home, sell it. Reach the target in seven nights. One of you stays in the cabin as the Keeper and is the only one who can see where everyone is.'),
       el('p', {}, 'Something out there has your voices. It can sound like anyone, at any time. It can only look like someone who is dead, and nobody will tell you who that is.'),
       el('p', {}, 'When somebody wants in, you get as long as the bulb over the door takes to burn out. Leave a friend out there and they are gone. Let the wrong one in and it is in the house with you.'),
-      el('p.small', {}, `${keyName(settings.keys.use)} uses things, ${keyName(settings.keys.torch)} is your torch, hold ${keyName(settings.keys.radio)} for the radio, ${keyName(settings.keys.flare)} drops a flare, ${keyName(settings.keys.crew)} shows your watch and bag. The rest is in Settings.`),
+      el('p.small', {}, `${keyName(settings.keys.use)} uses things, ${keyName(settings.keys.torch)} is your torch, hold ${keyName(settings.keys.radio)} for the radio, ${keyName(settings.keys.flare)} drops a flare, ${keyName(settings.keys.crew)} opens your bag. The rest is in Settings.`),
       el('.menu', {}, el('button', { onclick: back }, 'Back')));
   }
   busy(text) { this.title(el('p', {}, text)); }
@@ -79,8 +79,9 @@ export class UI {
   phase(p, client) {
     this.panel('title', null); if (this.version) this.version.style.display = 'none'; this.panel('report', null); this.panel('end', null);
     this.dot.style.display = ''; this.wheel.style.display = 'none'; this.fear.style.display = 'none'; this.dead = false;
-    if (p === 'day') { this.client = client; this.openLedger(true); } else this.openLedger(false);
+    this.client = client; this.openLedger(false);
   }
+  sub(text = '') { if (this.subEl.textContent !== text) this.subEl.textContent = text; }
   say(text) { this.sayEl.textContent = text; this.sayEl.style.opacity = 1; clearTimeout(this.sayT); this.sayT = setTimeout(() => { this.sayEl.style.opacity = 0; }, 2600 + text.length * 28); }
   nightCard(n, line) { this.card.replaceChildren('Night ' + n, el('span', {}, line)); this.card.style.transition = ''; this.card.style.opacity = 1; clearTimeout(this.cardT); this.cardT = setTimeout(() => { this.card.style.opacity = 0; }, 5200); }
   blink() { this.black.style.transition = 'none'; this.black.style.opacity = 1; requestAnimationFrame(() => requestAnimationFrame(() => { this.black.style.transition = ''; this.black.style.opacity = 0; })); }
@@ -93,16 +94,16 @@ export class UI {
   hud(c, w, active) {
     const me = w.me || {}, hold = me.hold, t = c.target, dead = c.me.dead;
     this.dot.style.opacity = t ? 0.95 : 0.4;
-    const text = active && t && !c.jump?.on && !(c.hushT > performance.now()) && !this.panels.report && !(dead && !c.day) ? t.label : '';
-    if (dead || c.keys.has('crew') || this.panels.report) { this.card.style.transition = 'none'; this.card.style.opacity = 0; } if (this.prompt.textContent !== text) this.prompt.textContent = text;
+    const haunting = (dead && !c.day) || !!c.jump?.on || c.hushT > performance.now(), key = active && t && !this.panels.report && !haunting && !t.idle ? keyName(settings.keys.use) : '', text = this.panels.report || haunting || this.blocking ? '' : !c.locked ? 'Click to look around' : t ? t.label : active && c.satchel.open ? c.satchel.hint() : ''; this.prompt.style.top = c.satchel.open ? '47%' : ''; this.sayEl.style.top = c.satchel.open ? '54%' : '';
+    if (dead || c.keys.has('crew') || this.panels.report) { this.card.style.transition = 'none'; this.card.style.opacity = 0; } if (this.said !== key + text) { this.said = key + text; this.prompt.replaceChildren(...(key ? [el('b', {}, key)] : []), text); } this.prompt.classList.toggle('low', !!c.lean); this.prompt.classList.toggle('under', t?.k === 'ready');
     this.ring.style.display = hold && active ? '' : 'none'; if (hold) this.arc.setAttribute('stroke-dasharray', Math.round(hold[1] * 100) + ' 100');
     const haunt = dead && !c.day && !this.panels.report; this.fear.style.display = haunt ? '' : 'none'; if (dead) this.fear.firstChild.style.width = (me.fear || 0) + '%';
     if (haunt && this.wheel.style.display === 'none') this.drawWheel(c); if (!haunt) this.wheel.style.display = 'none';
-    const show = active && c.keys.has('crew') && !dead; this.crewEl.style.display = show ? '' : 'none';
+    const show = active && (c.keys.has('crew') || c.satchel.open) && !dead; this.crewEl.style.display = show ? '' : 'none';
     if (show) {
       const gear = c.gearList(), names = { rope: 'rope', wedge: 'door wedge', flareGun: 'flare gun (' + (me.gear?.flareGun || 0) + ')', mirror: 'mirror', decoy: 'decoy' };
       this.crewEl.replaceChildren(el('.time', {}, c.day ? 'Morning' : clock(w.h)), ...c.crew.map(p => el('span.who', { style: { color: this.coat(p.n) } }, p.name)),
-        el('.bag', {}, me.hv ? 'Carrying ' + (me.hv === 'body' ? 'one of you' : 'the ' + me.hv) : me.bag?.length ? me.bag.join(', ') : 'Empty bag', el('div.small', {}, `${me.bag?.length || 0} of ${me.room || 4} in the bag, ${me.fl ?? 0} flares`), gear.length ? el('div.small', {}, gear.map((g, i) => `${i + 1} ${names[g]}${c.gear === g ? ' (in hand)' : ''}`).join(', ')) : null));
+        el('.bag', {}, me.hv ? 'Carrying ' + (me.hv === 'body' ? 'one of you' : 'the ' + me.hv) : null, me.hv && me.bag?.length ? el('div.small', {}, 'In the bag: ' + me.bag.join(', ')) : null, el('div.small', {}, `${me.fl ?? 0} flares`), gear.length ? el('div.small', {}, gear.map((g, i) => `${i + 1} ${names[g]}${c.gear === g ? ' (in hand)' : ''}`).join(', ')) : null));
     }
   }
   drawWheel(c) {
@@ -128,18 +129,15 @@ export class UI {
       m.loot.length ? el('button.line.sum', { onclick: act({ a: 'sell' }) }, 'Sell the lot', cell(sum)) : null,
       el('h3', {}, 'The week'),
       m.practice ? el('.note', {}, 'Practice. Nothing here counts.') : el('.line', {}, 'Sold so far', cell(m.earned)), m.practice ? null : el('.line', {}, 'Needed by the seventh sunrise', cell(m.target)),
-      el('.line.sum' + (m.money < 0 ? '.red' : ''), {}, m.money < 0 ? 'Owed' : 'To spend', cell(m.money)),
+      el('.line.sum' + (m.money < 0 ? '.red' : ''), {}, m.money < 0 ? 'Owed' : 'To spend', cell(m.money))
+    ];
+    const right = [
       dead.length ? el('h3', {}, 'Bring back') : null,
       ...dead.map(q => el('button.line', { onclick: act({ a: 'revive', n: q.n }) }, q.name, cell(q.cost), el('span', {}, this.ticks('revive:' + q.n)))),
       el('h3', {}, 'Who keeps the cabin tonight'),
       ...m.crew.filter(q => q.conn && !q.dead).map(q => el('button.line' + (m.keeper === q.n ? '.sum' : ''), { onclick: act({ a: 'keeper', n: q.n }) }, (m.keeper === q.n ? '→ ' : '') + q.name, el('span', {}, this.ticks('keeper:' + q.n)))),
       this.pick?.length ? el('h3', {}, 'You lived. Choose one') : null, ...(this.pick || []).map(k => el('button.line', { onclick: act({ a: 'perk', k }), style: { display: 'block' } }, el('b', {}, PERKS[k].name + '. '), PERKS[k].good + ' ' + PERKS[k].bad)),
       this.have?.length && !this.pick?.length ? el('.note', {}, 'You have: ' + this.have.map(k => PERKS[k].name.toLowerCase()).join(', ') + '.') : null
-    ];
-    const right = [
-      el('h3', {}, 'To buy. More than half of you must tick it'),
-      ...UPGRADES.map(u => { const have = m.upgrades[u.k] || 0, cost = m.prices[u.k]; return el('button.line', { disabled: cost == null, title: u.text, onclick: act({ a: 'buy', k: u.k }) }, el('span' + (cost == null ? '.bought' : ''), {}, u.name + (have && cost != null ? ', again' : '')), el('span', {}, this.ticks('buy:' + u.k)), cost == null ? 'have' : money(cost)); }).flatMap((b, i) => [b, el('.note', {}, UPGRADES[i].text)]),
-      m.upgrades.beacon ? el('div', {}, 'Beacon colour ', TUNE.beaconColours.map(k => el('button', { 'aria-label': 'Beacon colour ' + k, onclick: act({ a: 'colour', c: k }), style: { display: 'inline-block', width: '20px', height: '14px', marginLeft: '8px', background: k, outline: m.colour === k ? '2px solid #2b2620' : 'none' } }))) : null
     ];
     p.replaceChildren(el('h2', {}, 'Before night ' + m.night), el('.two', {}, el('div', {}, left), el('div', {}, right)),
       el('.note', { style: { marginTop: '28px' } }, m.solo ? 'You are on your own, so the cabin looks after its own beacon, radio and door.' : `Radio check: hold ${keyName(settings.keys.radio)} and tell the others where you are headed.`),
@@ -161,7 +159,7 @@ export class UI {
     }
     for (const g of r.ghosts) lines.push(`${N(g.n)} did ${g.tricks} thing${g.tricks === 1 ? '' : 's'} to you after dying` + (g.letin ? ', and got it through the door.' : g.turns ? ', and sent somebody the wrong way.' : '.'));
     lines.push(r.wipe ? (r.lost ? `Nobody was left to bring back the ${money(r.lost)} you found.` : 'Nobody was left.') : r.loot ? `You brought home ${money(r.loot)}${r.haul ? ', the strongbox with it' : ''}.` : 'You brought home nothing.');
-    this.openLedger(false); this.dot.style.display = 'none';
+    this.openLedger(false); this.sub(); this.dot.style.display = 'none';
     this.panel('report', el('.report', {}, el('h2', {}, 'Sunrise'), lines.map((l, i) => el('p', { style: { animationDelay: 0.8 + i * 1.1 + 's' } }, l)), r.best ? el('p', { style: { animationDelay: 1.6 + lines.length * 1.1 + 's' } }, 'Listen.') : null));
     if (r.best) setTimeout(() => c.playBest(r.best), 2600 + lines.length * 1100);
   }

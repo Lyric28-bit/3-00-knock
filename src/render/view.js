@@ -11,6 +11,7 @@ import { Cabin } from './cabin.js';
 import { Person, Body, Hands } from './people.js';
 import { Listener, TallOne, Undertaker, Decoy, wrongFace } from './monsters.js';
 import { itemMesh } from './items.js';
+import { BagView } from './bag.js';
 import { Post } from './post.js';
 
 const KINDS = { L: Listener, T: TallOne, U: Undertaker, D: Decoy };
@@ -25,7 +26,7 @@ export class View {
     startKit(r); this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(74, 1, 0.05, 420); this.camera.rotation.order = 'YXZ'; this.scene.add(this.camera);
     this.puffs = new Puffs(260); this.lamps = new Lamps(); this.scene.add(this.puffs.mesh, skyMesh());
     this.torch = new THREE.SpotLight(0xffffff, 0, 24, 0.52, 0.85, 0.72); this.torch.castShadow = true; this.torch.shadow.mapSize.set(1024, 1024); this.torch.shadow.bias = -0.0006; this.torch.shadow.normalBias = 0.025; this.torch.shadow.camera.near = 0.12; this.torch.color.setRGB(...WARM); this.torch.map = cookie(); this.scene.add(this.torch, this.torch.target);
-    this.world = new Town(); this.cabin = new Cabin(); this.scene.add(this.world.root, this.cabin.root); this.hands = new Hands(); this.camera.add(this.hands.root);
+    this.world = new Town(); this.cabin = new Cabin(); this.scene.add(this.world.root, this.cabin.root); this.hands = new Hands(); this.bag = new BagView(this.hands); this.camera.add(this.hands.root, this.bag.root);
     this.people = new Map(); this.bodies = new Map(); this.monsters = new Map(); this.things = new Map(); this.shots = []; this.fx = { flash: 0, col: [1, 1, 1], len: 1 }; this.lights = 0; this.time = 0; this.scale = 1; this.slow = 0; this.eye = new THREE.PerspectiveCamera(80, 288 / 224, 0.1, 200); this.eye.rotation.order = 'YXZ';
     this.post = new Post(); this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 }); this.resize();
   }
@@ -45,6 +46,8 @@ export class View {
     if (this.warmed) return; this.warmed = true; const p = new Person(1), t = new TallOne(), m = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), new THREE.MeshLambertMaterial({ map: new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), side: THREE.DoubleSide }));
     const g = new THREE.Group(), was = this.camera.position.clone(); p.bone.foreL.add(p.torch); g.add(p.root, t.root, m); for (const o of [p.root, t.root, m]) o.traverse(q => { q.frustumCulled = false; }); this.scene.add(g); this.camera.position.set(0, 60, 0); this.renderer.setRenderTarget(this.target); this.renderer.render(this.scene, this.camera); this.renderer.setRenderTarget(this.cabin.monitor.target); this.renderer.render(this.scene, this.camera); this.renderer.setRenderTarget(null); g.removeFromParent(); this.camera.position.copy(was);
   }
+  // Something was bought: put the cabin together again with it in.
+  upgrade(town, up) { this.town = town; this.cabin.build(town, up); }
   shift(town, changes) { this.world.shift(town, changes); this.cabin.map.redraw = true; }
   thing(t) {
     const old = this.things.get(t.id), id = +String(t.id).replace(/^\D+/, '');
@@ -53,7 +56,7 @@ export class View {
     if (gone) { if (old) { old.root.removeFromParent(); this.things.delete(t.id); } return; }
     let o = old; if (!o) { const root = new THREE.Group(), m = itemMesh(t.k === 'flare' ? 'flare' : t.n); root.add(m); this.scene.add(root); o = { root, k: t.k, turn: (id * 2.4) % 6.28 }; this.things.set(t.id, o); }
     o.x = t.x; o.z = t.z; o.l = t.l || 0; o.h = t.h; o.seed = id || 1;
-    let y = o.l < 0 ? -3 : 0.024, z = t.z; if (t.st === 3) y += 0.32; else if (t.k === 'gear' && t.x > 4.2 && t.z > 5 && inCabin(t.x, t.z)) { y = 1.165; z = 5.48; o.turn = 0.4; } else if (inCabin(t.x, t.z)) y = 0.03;
+    let y = o.l < 0 ? -3 : 0.024, z = t.z; if (t.st === 3) y += 0.32; else if (t.k === 'gear' && t.x > 4.2 && t.z > 5 && inCabin(t.x, t.z)) { y = 1.165; z = 5.48; o.turn = 0.4; } else if (inCabin(t.x, t.z)) y = 0.03; else if (t.y) y = t.y;
     o.y = y; o.root.position.set(t.x, y, z); o.root.rotation.y = t.pi || t.ha ? (id % 4) * Math.PI / 2 : o.turn;
   }
 
@@ -96,7 +99,8 @@ export class View {
     const blend = clamp(dt * 3, 0, 1);
     // Where the eye is
     if (peep) { cam.position.set(-0.5, 1.6, 6.14); cam.rotation.set(-0.06, Math.PI, 0); } else { cam.position.set(me.x, me.y, me.z); cam.rotation.set(me.pitch || 0, me.yaw || 0, me.roll || 0); }
-    const fov = peep ? 112 : title ? 52 : 74; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.updateMatrixWorld(true);
+    // Reading the order screen, you lean in.
+    this.lean = lerp(this.lean || 0, s.lean && !peep && !title ? 1 : 0, clamp(dt * 7, 0, 1)); const fov = peep ? 112 : title ? 52 : 74 - (this.lean > 0.002 ? this.lean : 0) * 38; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.updateMatrixWorld(true);
     const P = cam.position, under = P.y < -0.1, home = !under && P.y < 2.62 && inCabin(P.x, P.z), house = under ? this.town.houses[me.h] : home ? null : P.y < 2.62 ? houseAt(this.town, P.x, P.z) : null, near = this.near = { inside: home, z: P.z, room: !home ? '' : P.z > 0 ? 'main' : P.x < 0 ? 'map' : 'plant', doorOpen: this.doorOpen };
     // Weather and light
     let vis = title ? 27 : day ? 44 : visibility(q.hour); if (me.nightEyes) vis *= 1.4; if (me.ghost) vis = Math.max(20, vis * 1.8); if (peep) vis = Math.max(vis, 9); this.vis = this.vis && Math.abs(this.vis - vis) < 25 ? lerp(this.vis, vis, blend) : vis; vis = this.vis;
@@ -123,10 +127,11 @@ export class View {
     this.air(me, home || !!house || under, vis, day, peep || title);
     // Your own torch
     const on = me.torch && !me.ghost && !peep, T = this.torch, reach = me.torchReach || 16; this.torchNow = lerp(this.torchNow || 0, on ? 1 : 0, Math.min(1, dt * 22)); const k = this.torchNow * (0.97 + 0.03 * Math.sin(this.time * 17));
-    v.set(0.16, -0.15, 0.02).applyMatrix4(cam.matrixWorld); T.position.copy(v); v2.set(0.02, -0.02, -8).applyMatrix4(cam.matrixWorld); this.aim = this.aim ? this.aim.lerp(v2, Math.min(1, dt * 16)) : v2.clone(); if (this.aim.distanceTo(v2) > 5) this.aim.copy(v2); T.target.position.copy(this.aim); T.target.updateMatrixWorld();
+    v.set(0.16, -0.15, this.bag.root.visible ? -0.42 : 0.02).applyMatrix4(cam.matrixWorld); T.position.copy(v); v2.set(0.02, -0.02, -8).applyMatrix4(cam.matrixWorld); this.aim = this.aim ? this.aim.lerp(v2, Math.min(1, dt * 16)) : v2.clone(); if (this.aim.distanceTo(v2) > 5) this.aim.copy(v2); T.target.position.copy(this.aim); T.target.updateMatrixWorld();
     T.intensity = 14 * k; T.distance = reach * 1.55; T.shadow.camera.far = reach * 1.3; T.shadow.autoUpdate = k > 0.01; U.uTorchP.value.copy(v); U.uTorchD.value.subVectors(this.aim, v).normalize(); const fogK = k * (home || house || under ? 0.35 : 1); U.uTorchC.value.set(WARM[0] * fogK, WARM[1] * fogK, WARM[2] * fogK);
     if (home && !on) this.lamps.add(P.x, P.y, P.z, 0.9, 0.05, 0.045, 0.04);
-    const show = !peep && !title && !me.ghost && !this.face; this.hands.root.visible = show && (on || !!me.carry); if (this.hands.root.visible) { this.hands.set(me.number || 0, me.carry || 0, on ? 1 : 0); const dy = (me.yaw || 0) - (this.wasYaw || 0), dp = (me.pitch || 0) - (this.wasPitch || 0); this.hands.update(dt, me.moving || 0, Math.abs(dy) < 1 ? -dy : 0, -dp, me.crouch); } this.wasYaw = me.yaw || 0; this.wasPitch = me.pitch || 0;
+    const show = !peep && !title && !me.ghost && !this.face; const g = this.bag; g.update(dt, show ? s.bag : null, me, on ? 0.62 : home ? 0.5 : 0.3); if (g.root.visible) { v2.set(0.02, 0.06, -0.12).applyMatrix4(cam.matrixWorld); const q = g.up ? 1 : 0.7; this.lamps.add(v2.x, v2.y, v2.z, 0.75, 0.5 * q, 0.42 * q, 0.31 * q, { wrap: 0.35, keep: 1 }); }
+    this.hands.root.visible = show && !g.up && (on || !!me.carry); if (this.hands.root.visible) { this.hands.set(me.number || 0, g.root.visible && me.carry === 'bag' ? 0 : me.carry || 0, on ? 1 : 0); const dy = (me.yaw || 0) - (this.wasYaw || 0), dp = (me.pitch || 0) - (this.wasPitch || 0); this.hands.update(dt, me.moving || 0, Math.abs(dy) < 1 ? -dy : 0, -dp, me.crouch); } this.wasYaw = me.yaw || 0; this.wasPitch = me.pitch || 0;
     if (on) { v2.set(0.08, -0.06, 0.1).applyMatrix4(cam.matrixWorld); this.lamps.add(v2.x, v2.y, v2.z, 1.1, 0.10, 0.085, 0.06, { wrap: 0.6 }); }
     this.puffs.end(); this.watch(q, cab, near); this.lamps.end(P);
     this.renderer.setRenderTarget(this.target); this.renderer.render(this.scene, cam);
@@ -204,8 +209,8 @@ export class View {
     if (i === 5) { const m = s.me; v.set(m.x < -3.5 ? -0.5 : -6.5, 2.45, m.z < -3 ? -0.45 : -5.5); const back = Math.sin(m.yaw) * (v.x - m.x) + Math.cos(m.yaw) * (v.z - m.z); if (back < 0) { const w = [m.x + Math.sin(m.yaw) * 3, m.z + Math.cos(m.yaw) * 3]; v.set(w[0] < -3.5 ? -6.5 : -0.5, 2.45, w[1] < -3 ? -5.5 : -0.45); } e.position.copy(v); e.lookAt(m.x, 0.9, m.z); } else { e.position.set(C.x, C.y, C.z); e.rotation.set(-0.2, C.yaw, 0); }
     e.updateMatrixWorld(true); const keep = { t: U.uTorchC.value.clone(), b0: U.uBox0.value.clone(), hi: U.uAmbHi.value.clone(), lo: U.uAmbLo.value.clone(), list: this.lamps.list.slice(), k: this.torch.intensity }; U.uTorchC.value.set(0, 0, 0); if (i !== 5) { U.uBox0.value.set(1e5, 1e5, 1e5); U.uAmbHi.value.multiplyScalar(3); U.uAmbLo.value.multiplyScalar(3); v.set(0, 0, -1).applyQuaternion(e.quaternion); this.lamps.add(e.position.x, e.position.y, e.position.z, 16, 1.2, 1.2, 1.2, { dir: [v.x, v.y, v.z], cone: 0.4, keep: 1 }); }
     let twin = null; if (i === 5) { twin = this.twin || (this.twin = new Person(s.me.number || 0)); if (twin.n !== (s.me.number || 0)) twin = this.twin = new Person(s.me.number || 0); twin.update(0.1, { n: twin.n, x: s.me.x, z: s.me.z, l: 0, y: s.me.yaw, p: s.me.pitch, lk: 15, c: s.me.crouch, ca: s.me.carry, t: s.me.torch }, false); this.scene.add(twin.root); }
-    const hands = this.hands.root.visible, puffs = this.puffs.mesh.visible, scr = M.mesh.visible; this.hands.root.visible = false; M.mesh.visible = false; const auto = this.torch.shadow.autoUpdate; this.torch.shadow.autoUpdate = false; this.lamps.end(e.position); this.renderer.setRenderTarget(M.target); this.renderer.render(this.scene, e);
-    this.torch.shadow.autoUpdate = auto; this.hands.root.visible = hands; this.puffs.mesh.visible = puffs; M.mesh.visible = scr; if (twin) twin.root.removeFromParent(); U.uTorchC.value.copy(keep.t); U.uBox0.value.copy(keep.b0); U.uAmbHi.value.copy(keep.hi); U.uAmbLo.value.copy(keep.lo); this.lamps.list.length = 0; this.lamps.list.push(...keep.list);
+    const hands = this.hands.root.visible, puffs = this.puffs.mesh.visible, scr = M.mesh.visible, bag = this.bag.root.visible; this.hands.root.visible = this.bag.root.visible = false; M.mesh.visible = false; const auto = this.torch.shadow.autoUpdate; this.torch.shadow.autoUpdate = false; this.lamps.end(e.position); this.renderer.setRenderTarget(M.target); this.renderer.render(this.scene, e);
+    this.torch.shadow.autoUpdate = auto; this.hands.root.visible = hands; this.bag.root.visible = bag; this.puffs.mesh.visible = puffs; M.mesh.visible = scr; if (twin) twin.root.removeFromParent(); U.uTorchC.value.copy(keep.t); U.uBox0.value.copy(keep.b0); U.uAmbHi.value.copy(keep.hi); U.uAmbLo.value.copy(keep.lo); this.lamps.list.length = 0; this.lamps.list.push(...keep.list);
   }
 }
 // What a cheap torch throws on a wall: a hot middle, a dark ring, a ragged edge.

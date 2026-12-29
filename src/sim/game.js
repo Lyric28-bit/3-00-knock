@@ -13,6 +13,8 @@ import { guestRules } from './guest.js';
 import { scareRules } from './scares.js';
 import { ghostRules } from './ghosts.js';
 import { weekRules } from './week.js';
+import { HAUL_TIME } from '../signs.js';
+import { bagRules } from './bag.js';
 
 export const round = v => Math.round(v * 100) / 100;
 const cleanName = s => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 12) || 'Nobody';
@@ -25,7 +27,7 @@ export class Game {
     this.phase = 'lobby'; this.night = 1; this.hour = 0; this.time = 0; this.left = 0;
     this.players = new Map(); this.out = []; this.things = new Map(); this.gone = []; this.bodies = []; this.clips = new Map();
     this.newWeek();
-    this.townSeed = this.seed;
+    this.townSeed = this.seed; this.tape = null; this.taped = false;
     this.town = buildTown(this.seed, 1, {});
     this.resetCabin(); this.resetMonsters(); this.resetGuest(); this.resetScares();
   }
@@ -81,7 +83,7 @@ export class Game {
   }
   resetPlayer(p) {
     Object.assign(p, {
-      hp: CONFIG.player.hits, hurt: false, crouch: false, torch: false, loud: 0, radio: false, bag: [], heavy: null, grip: null, body: null, can: false,
+      hp: CONFIG.player.hits, hurt: false, crouch: false, torch: false, loud: 0, radio: false, bag: [], held: null, dim: 0, heavy: null, grip: null, body: null, can: false,
       flares: CONFIG.player.flares, gear: {}, hold: null, snare: 0, snareT: 0, stun: 0, quiet: 0, stepT: 0, lastTrap: -99, safe: 0, rope: null, budget: 6, moved: 0, speed: 0, bog: 0,
       fear: 0, cool: 0, helped: false, ctrl: false, wave: 0, visitor: false, scares: new Set(), scareAt: this.r.range(30, 70), gut: false, gutAt: 0,
       deadAt: null, how: '', dot: null, tricks: 0
@@ -117,6 +119,7 @@ export class Game {
     p.loud = p.alive ? clamp(num(m.loud) | 0, 0, 3) : 0;
     p.radio = p.alive && !!m.radio;
     if (m.q !== p.q) return;      // sent before they were moved by something
+    p.ack = p.q;
     const x = num(m.x, p.x), z = num(m.z, p.z);
     if (!p.alive) {
       if (this.guest.ctrl === p.id) return this.driveGuest(p, x, z, p.yaw);
@@ -124,7 +127,7 @@ export class Game {
       return;
     }
     p.crouch = !!m.crouch;
-    p.torch = !!m.torch && !p.heavy && !p.body && !p.can;
+    p.torch = !!m.torch && !p.heavy && !p.body && !p.can && !(p.dim > 0);
     if (p.snare > 0) return;
     const d = dist(x, z, p.x, p.z);
     if (d > p.budget) { this.teleport(p, p.x, p.z, p.l, p.h); return; }
@@ -141,13 +144,16 @@ export class Game {
       case 'rec': p.rec = !!a.on; if (!p.rec) this.clips.delete(p.n); return;
       case 'mic': p.mic = !!a.on; return this.sendLobby();
     }
+    if (a.a === 'use' && a.k === 'tape') return this.pressTape(p);
     if (this.weekAction(p, a)) return;
     if (this.phase !== 'night' || this.paused) return;
     if (!p.alive) return this.ghostAction(p, a);
     switch (a.a) {
-      case 'use': return this.use(p, String(a.k), a.id);
+      case 'use': return this.use(p, String(a.k), a.id, a.it);
       case 'rel': if (p.hold?.k === 'snare') p.snareT = p.hold.t; p.hold = null; return;
-      case 'drop': return this.dropCarried(p);
+      case 'drop': return this.dropCarried(p, a.id);
+      case 'hold': return this.holdThing(p, a.id == null ? null : String(a.id));
+      case 'smack': return this.smack(p);
       case 'flare': return this.throwFlare(p, clamp(num(a.pow), 0, 1));
       case 'gear': return this.useGear(p, String(a.k));
       case 'wave': p.wave = 2; return;
@@ -164,7 +170,7 @@ export class Game {
   // Holding E. Either it takes `need` seconds, or `work` is called while it's held.
   startHold(p, k, id, need, done, extra = {}) { p.hold = { k, id, t: 0, need, done, x: p.x, z: p.z, ...extra }; }
 
-  use(p, k, id) {
+  use(p, k, id, it) {
     if (p.stun > 0) return;
     if (p.snare > 0) {
       if (k === 'struggle') p.hold = { k: 'snare', t: p.snareT, need: this.trapTime(p, CONFIG.traps.snareAlone), done: () => this.freeSnare(p) };
@@ -172,6 +178,7 @@ export class Game {
     }
     if (k === 'item') return this.grab(p, this.things.get(String(id)));
     if (k === 'gear') return this.takeGear(p, this.things.get(String(id)));
+    if (k === 'give') return this.giveTo(p, id | 0, it && String(it));
     if (k === 'body') return this.grabBody(p, id);
     if (k === 'door') return this.useDoor(p, this.town.doors[id | 0]);
     if (k === 'window') return this.climb(p, this.town.windows[id | 0]);
@@ -225,14 +232,14 @@ export class Game {
       p.heavy = it.id; p.torch = false;
       if (it.haul) this.log.haul = true;
     } else {
-      if (p.bag.length >= this.room(p)) { this.refuse(p, it); return this.say(p, 'Your bag is full.'); }
+      const full = this.bagFull(p, it); if (full) { this.refuse(p, it); return this.say(p, full); }
       p.bag.push(it.id);
     }
     it.st = 1; it.by = [p.id]; this.touch(it);
     this.sound(it.heavy ? 'heave' : 'take', it.x, it.z, it.heavy ? 10 : 3, it.l, p);
   }
   refuse(p, it) { if (it) p.known.delete(it.id); }     // send it again, so their screen puts it back
-  put(it, x, z, l, h = -1) { it.st = 0; it.x = x; it.z = z; it.l = l; it.h = h; it.by = null; this.touch(it); }
+  put(it, x, z, l, h = -1) { it.st = 0; it.x = x; it.y = 0; it.z = z; it.l = l; it.h = h; it.by = null; this.touch(it); }
   spotNear(p, x, z) { return p.l < 0 || wallsBetween(this.town, p.x, p.z, x, z) ? { x: p.x, z: p.z } : { x, z }; }
   dropHeavy(p) {
     if (p.body) this.dropBody(p);
@@ -244,14 +251,14 @@ export class Game {
     else { const f = forward(p.yaw), c = this.spotNear(p, p.x + f.x * 0.7, p.z + f.z * 0.7); this.put(it, c.x, c.z, p.l, p.h); }
     this.sound('thud', it.x, it.z, 18, it.l, p);
   }
-  dropCarried(p) {
+  dropCarried(p, id) {
     if (p.heavy || p.body || p.grip) return this.dropHeavy(p);
     if (p.can) { p.can = false; this.cab.cans++; return this.sound('thud', p.x, p.z, 8, p.l, p); }
-    const it = this.things.get(p.bag.pop());
+    const i = p.bag.lastIndexOf(id == null ? this.inHand(p) ?? p.bag.at(-1) : String(id)), it = i < 0 ? null : this.things.get(p.bag.splice(i, 1)[0]);
     if (it) { const f = forward(p.yaw), c = this.spotNear(p, p.x + f.x * 0.6, p.z + f.z * 0.6); this.put(it, c.x, c.z, p.l, p.h); this.sound('take', it.x, it.z, 4, it.l, p); }
   }
   spill(p) {
-    this.dropHeavy(p);
+    this.dropHeavy(p); this.jolt(p);
     for (const [i, id] of p.bag.entries()) { const it = this.things.get(id), c = this.spotNear(p, p.x + Math.sin(i * 2.1) * 0.7, p.z + Math.cos(i * 2.1) * 0.7); this.put(it, c.x, c.z, p.l, p.h); }
     p.bag = [];
     if (p.can) { p.can = false; this.cab.cans++; }
@@ -272,7 +279,7 @@ export class Game {
     if (!d || !this.near(p, d.x, d.z)) return;
     if (d.kind === 'cabin') return this.useCabinDoor(p, d);
     if (d.open) { this.shutDoor(d, p); return; }
-    if (d.sealed) { this.say(p, 'Nailed shut. Something inside is ticking.'); return this.sound('rattle', d.x, d.z, 12, 0, p); }
+    if (d.sealed) { this.say(p, `Nailed shut till ${HAUL_TIME}. Something inside is ticking.`); return this.sound('rattle', d.x, d.z, 12, 0, p); }
     if (d.locked) {
       const crowbar = this.week.upgrades.crowbar, within = houseAt(this.town, p.x, p.z)?.id === d.house;
       if (within && !crowbar) { this.say(p, 'It will not open from this side.'); return this.sound('rattle', d.x, d.z, 12, 0, p); }
@@ -353,7 +360,7 @@ export class Game {
     if (!p.alive || p.safe > 0) return false;
     p.hp--; p.safe = 6; p.hold = null;
     if (p.hp <= 0) { this.kill(p, how); return true; }
-    p.hurt = true; this.dropHeavy(p); this.priv(p, 'hurt', { how });
+    p.hurt = true; this.dropHeavy(p); this.jolt(p); this.priv(p, 'hurt', { how });
     this.sound('hit', p.x, p.z, 0, p.l);
     return true;
   }
@@ -362,7 +369,7 @@ export class Game {
     if (!p.alive || this.phase !== 'night') return;
     p.hold = null; p.snare = 0;
     if (p.rope) { const q = this.players.get(p.rope); if (q) q.rope = null; p.rope = null; }
-    this.spill(p);
+    this.jolt(p, true); this.spill(p);      // silently, or the crash would say who really died on the porch
     Object.assign(p, { alive: false, deadAt: this.hour, how, torch: false, radio: false, loud: 0, fear: 0, y: 1.5, hurt: false, bog: 0, gut: false });
     p.dot = { x: p.x, z: p.z, yaw: this.r.range(0, 6.28), rest: 0 };
     const b = { n: p.n, x: p.x, z: p.z, l: p.l, h: p.h, state: taken ? 'taken' : inCabin(p.x, p.z) && p.l === 0 ? 'home' : 'down', t: 0, by: null, two: null };
@@ -404,7 +411,7 @@ export class Game {
       this.resetPlayer(p); p.alive = alive; p.known.clear(); p.ready = false;
       if (this.week.upgrades.wedge) p.gear.wedge = 1;
       if (p.conn) this.send(p.id, { t: 'night', seed: this.townSeed, night: this.night, upgrades: this.week.upgrades, keeper: this.week.keeper, phase: 'night' });
-      if (alive) this.teleport(p, -1.5 + (i++) * 1.1, 4.2);
+      if (alive) this.teleport(p, -0.6 + (i++) * 0.75, 4.2);
       else { p.fear = 20; p.y = 2; p.how = 'still'; p.dot = { x: this.r.range(-60, 60), z: this.r.range(20, 60), yaw: 0, rest: 0 }; this.priv(p, 'dead', { how: 'still' }); }
     }
     if (!this.living.length) this.wipe = 7;
@@ -415,12 +422,13 @@ export class Game {
     if (this.paused) return;
     dt = Math.min(dt, 0.25);
     for (const p of this.players.values()) p.budget = Math.min(6, p.budget + dt * 7.5);
+    this.tickTape(dt);
     if (this.phase === 'day' || this.phase === 'sunrise') return this.tickWeek(dt);
     if (this.phase !== 'night') return;
     this.time += dt; this.hour = this.time / CONFIG.time.hourSeconds;
     for (const p of this.list) this.tickPlayer(p, dt);
     this.tickBodies(dt);
-    this.tickTraps(dt); this.tickCabin(dt); this.tickDoor(dt); this.tickMonsters(dt); this.tickGuest(dt); this.tickScares(dt); this.tickGhosts(dt);
+    this.tickTraps(dt); this.tickCabin(dt); this.tickDoor(dt); this.tickMonsters(dt); this.tickGuest(dt); this.tickScares(dt); this.tickGhosts(dt); this.tickBag(dt);
     for (const [id, t] of this.things) if (t.k === 'flare' && t.until < this.time) this.discard(id);
     if (this.time >= this.shiftAt) {
       this.shiftAt += CONFIG.town.pathShiftSeconds;
@@ -451,7 +459,7 @@ export class Game {
       if (p.l === 0) {
         const soft = p.perks.includes('lightFeet') ? 0.5 : 1;
         if (p.speed > 0.4) this.noise(p.x, p.z, (p.crouch ? CONFIG.noise.crouch : p.speed > 4.2 ? CONFIG.noise.sprint : CONFIG.noise.walk) * soft, p);
-        if (p.speed > 0.4 && p.perks.includes('packMule') && p.bag.length > CONFIG.player.bag) this.noise(p.x, p.z, 8, p);
+        if (p.speed > 0.4 && p.perks.includes('packMule') && this.load(p.bag) > CONFIG.player.bag) this.noise(p.x, p.z, 8, p);
         if (p.loud) this.noise(p.x, p.z, [0, CONFIG.noise.whisper, CONFIG.noise.talk, CONFIG.noise.shout][p.loud], p);
       }
       if (p.radio && this.works('radio')) for (const q of this.away) if (q !== p && q.l === 0) this.noise(q.x, q.z, CONFIG.noise.radio, q);
@@ -551,8 +559,13 @@ export class Game {
       w.bod = this.bodies.filter(b => b.state !== 'taken' && close(b.x, b.z)).map(b => ({ n: b.n, x: round(b.x), z: round(b.z), l: b.l, h: b.h, c: b.by ? 1 : 0 }));
       w.bc = this.works('beacon') ? this.week.colour : 0; w.rd = this.works('radio') ? 1 : 0;
       w.ra = w.rd ? this.living.filter(o => o.radio && o !== p).map(o => o.n) : [];
-      if (ghost || inCabin(p.x, p.z, 9)) w.cab = this.cabinView(p, ghost);
+      if (ghost || inCabin(p.x, p.z, 9)) {
+        w.cab = this.cabinView(p, ghost);
+        // what is in the crate, by name, only when it has changed
+        if (p.known.get('crate') !== this.pile.length) { p.known.set('crate', this.pile.length); w.cr = this.pile.map(l => l.name); }
+      }
     }
+    if (this.tape && p.l === 0 && close(STATIONS.tape.x, STATIONS.tape.z, 24)) w.tp = round(this.tape.t);
     const th = [];
     for (const [tid, t] of this.things) {
       if (!close(t.x, t.z) || p.known.get(tid) === t.v) continue;
@@ -567,7 +580,7 @@ export class Game {
   selfView(p) {
     const it = this.things.get(p.heavy), rope = p.rope && this.players.get(p.rope);
     return {
-      hp: p.hp, bag: p.bag.map(i => this.things.get(i).name), room: this.room(p), hv: it?.name || (p.body ? 'body' : p.can ? 'fuel can' : 0),
+      hp: p.hp, bag: p.bag.map(i => this.things.get(i).name), things: this.bagView(p), held: this.inHand(p) || 0, dm: p.dim > 0 ? 1 : 0, room: this.room(p), hv: it?.name || (p.body ? 'body' : p.can ? 'fuel can' : 0),
       two: it?.st === 3 || (p.body && this.bodyOf(p.body)?.two) ? 1 : 0, slow: p.heavy || p.body ? 1 : 0, grip: p.grip && !p.heavy ? 1 : 0,
       fl: p.flares, gear: { ...p.gear }, sn: p.snare > 0 ? 1 : 0, bog: p.bog, st: p.stun > 0 ? 1 : 0, gut: p.gut ? 1 : 0,
       hold: p.hold ? [p.hold.k, +(p.hold.share ? p.hold.share() : p.hold.t / (p.hold.need || 1)).toFixed(2)] : 0, rope: rope ? [round(rope.x), round(rope.z)] : 0
@@ -576,10 +589,11 @@ export class Game {
   person(o) {
     const it = this.things.get(o.heavy);
     return { n: o.n, x: round(o.x), z: round(o.z), l: o.l, h: o.h, y: +o.yaw.toFixed(2), p: +o.pitch.toFixed(2), c: o.crouch ? 1 : 0, t: o.torch ? 1 : 0, v: o.loud,
-      ca: it ? (it.piano ? 'end' : it.name) : o.body ? 'end' : o.can ? 'fuel can' : o.bag.length ? 'bag' : 0, po: !o.conn ? 2 : o.snare > 0 ? 1 : o.wave > 0 ? 3 : 0, r: o.radio && this.works('radio') ? 1 : 0, lk: 15 };
+      ca: it ? (it.piano ? 'end' : it.name) : o.body ? 'end' : o.can ? 'fuel can' : o.bag.length ? 'bag' : 0, hd: this.things.get(this.inHand(o))?.name || 0, po: !o.conn ? 2 : o.snare > 0 ? 1 : o.wave > 0 ? 3 : 0, r: o.radio && this.works('radio') ? 1 : 0, lk: 15 };
   }
   thingView(id, t) {
     const v = { id, k: t.k, x: round(t.x), z: round(t.z), l: t.l };
+    if (t.y) v.y = t.y;   // still up on whatever it was left on
     if (t.k === 'item') Object.assign(v, { n: t.name, st: t.st, hv: t.heavy ? 1 : 0, pi: t.piano ? 1 : 0, ha: t.haul ? 1 : 0, h: t.h });
     else if (t.k === 'gear') Object.assign(v, { n: t.name, st: t.st, h: t.h });
     else if (t.k === 'door') v.o = t.open ? 1 : 0;
@@ -600,5 +614,5 @@ export class Game {
     if (hour != null && this.phase === 'night') { this.time = clamp(+hour || 0, 0, 5.999) * CONFIG.time.hourSeconds; this.hour = this.time / CONFIG.time.hourSeconds; this.shiftAt = Math.max(this.shiftAt, this.time); }
   }
 }
-for (const part of [trapRules, cabinRules, doorRules, monsterRules, guestRules, scareRules, ghostRules, weekRules])
+for (const part of [trapRules, cabinRules, doorRules, monsterRules, guestRules, scareRules, ghostRules, weekRules, bagRules])
   Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(part));

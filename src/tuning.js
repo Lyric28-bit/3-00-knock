@@ -14,6 +14,19 @@ export const TUNE = {
   // The decision at the door, from 1:00 on. See PROGRESS.md.
   knock: { from: 1, decide: 12, unanswered: 25, answerGap: [0.5, 1.3], guestVisits: [70, 120], nearHome: 45 },
   haul: { opens: 2, value: 280, nightsNeeded: 3 },
+  // What goes in the bag. `big` things take two spaces and are worth more for it. `odd` ones misbehave (src/sim/bag.js),
+  // and are worth more for that. Times in seconds, noise in metres.
+  bag: {
+    walk: 0.6, giveReach: 2.8,
+    big: ['candlestick', 'china dog', 'snow globe', 'china vase'],
+    odd: { 'alarm clock': 'clock', 'china vase': 'vase', 'porcelain doll': 'doll', 'black rock': 'rock', 'warm egg': 'egg' },
+    prized: ['china vase', 'black rock', 'snow globe', 'china dog', 'candlestick', 'porcelain doll', 'alarm clock'], humble: 'warm egg',      // who gets the better values, best first
+    clock: { every: [45, 100], fast: 9, rings: 12, noise: 34 },
+    vase: { run: 1.7, noise: 18, left: 0.05 },
+    doll: { every: [22, 50], stare: 3.5, noise: 16, near: 30 },
+    rock: { fills: 34, settles: 2.5, dark: 3.6 },
+    egg: { ripe: 200, best: 4.5, cracks: 0.62, noise: [5, 14], hatch: 40 }
+  },
   siege: { deadline: 34, weakDeadline: 20, fenceBonus: 10, steelHold: 0.5 },
   power: { cutAtKnock: 45, switchSeconds: 1 },
   fence: { radius: 12, slow: 0.5 },

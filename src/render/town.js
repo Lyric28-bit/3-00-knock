@@ -4,6 +4,8 @@ import { rng, clamp } from '../rng.js';
 import { hedgeInfo, L, K, HALF, N, SOLID, forward } from '../sim/town.js';
 import { TUNE } from '../tuning.js';
 import { Geo, GLOW, Near, U, kit, meshOf, worldMaterial } from './gfx.js';
+import { painted, brush } from './written.js';
+import { HAUL_TIME } from '../signs.js';
 import { furniture, barricadeGeo, chairGeo } from './furniture.js';
 import { itemMesh } from './items.js';
 import { Places, BARE, roadside, roadLight } from './places.js';
@@ -58,7 +60,10 @@ function parts() {
     const X = 0.09; g.quad([-X, y + h, back], [X, y + h, back], [X, y + h, neck], [-X, y + h, neck]).quad([-X, y + h, neck], [X, y + h, neck], [X, y, tip], [-X, y, tip]).quad([X, y - h, back], [-X, y - h, back], [-X, y - h, neck], [X, y - h, neck]).quad([-X, y - h, back], [X, y - h, back], [X, y + h, back], [-X, y + h, back]);
     for (const s of [1, -1]) t.at(s * 0.093, 0, -0.06, s * Math.PI / 2).word('CABIN', 0, y - 0.13, 0.26, 0xd2c8a8, 0.98); P.sign = [g.build(), t.build()]; }
   P.doors = [0x4d3b2b, 0x3d463c, 0x5a3027].map(c => { const g = new Geo(); g.mat('wood', c).box(0.49, 1.05, 0, 0.94, 2.08, 0.05); for (const z of [0.03, -0.03]) for (const [y, h] of [[0.55, 0.7], [1.5, 0.85]]) for (const x of [0.28, 0.7]) g.mat('wood', c).box(x, y, z, 0.3, h, 0.02); g.mat('rust', 0x8a6f3c, { wet: 0.9 }).ball(0.87, 1.0, 0.07, 0.034).ball(0.87, 1.0, -0.07, 0.034).box(0.87, 1.0, 0, 0.05, 0.14, 0.07); return g.build(); });
-  { const g = new Geo(); for (const [y, a] of [[0.6, 0.1], [1.2, -0.13], [1.75, 0.05]]) g.at(0, y, 0.16, 0, 0, a).mat('wood', 0x5a4e3c).box(0, 0, 0, 1.3, 0.17, 0.04); g.at(0, 0, 0).mat('rust', 0x5c5a55, { wet: 0.8 }); for (const s of [-1, 1]) for (let i = 0; i < 17; i++) { const t = (i + 0.5) / 17; g.at(s * (-0.6 + 1.2 * t), 0.45 + 1.4 * t, 0.2, 0, 0, s * 0.86 + (i % 2) * 0).box(0, 0, 0, i % 2 ? 0.1 : 0.09, i % 2 ? 0.018 : 0.045, i % 2 ? 0.045 : 0.018); } g.at(0, 1.13, 0.235).mat('rust', 0x7a6a40, { wet: 0.9 }).box(0, 0, 0, 0.15, 0.13, 0.06).at(0, 0, 0); P.sealed = g.build(); }
+  { const g = new Geo(); for (const [y, a] of [[0.6, 0.1], [1.2, -0.13], [1.75, 0.05]]) g.at(0, y, 0.16, 0, 0, a).mat('wood', 0x5a4e3c).box(0, 0, 0, 1.3, 0.17, 0.04); g.at(0, 0, 0).mat('rust', 0x5c5a55, { wet: 0.8 }); for (const s of [-1, 1]) for (let i = 0; i < 17; i++) { const t = (i + 0.5) / 17; g.at(s * (-0.6 + 1.2 * t), 0.45 + 1.4 * t, 0.2, 0, 0, s * 0.86 + (i % 2) * 0).box(0, 0, 0, i % 2 ? 0.1 : 0.09, i % 2 ? 0.018 : 0.045, i % 2 ? 0.045 : 0.018); } g.at(0, 1.13, 0.235).mat('rust', 0x7a6a40, { wet: 0.9 }).box(0, 0, 0, 0.15, 0.13, 0.06).at(0, 0, 0);
+    // Wide boards over the lot, with when it opens slapped across them.
+    for (const [y, a] of [[1.41, 0.02], [1.68, -0.015], [1.94, 0.012]]) { g.at(0, y, 0.265, 0, 0, a).mat('wood', 0x4a3f30).box(0, 0, 0, 1.36, 0.26, 0.04).mat('rust', 0x8a8a84, { wet: 1 }); for (const s of [-1, 1]) g.cyl(s * 0.63, 0.06, 0.02, 0.013, 0.013, 0.014, 5, 'z').cyl(s * 0.62, -0.07, 0.02, 0.013, 0.013, 0.014, 5, 'z'); } g.at(0, 0, 0); P.sealed = g.build();
+    P.opens = painted(1.2, 0.76, 420, (q, w, h) => { brush(q, 'OPENS', w / 2, h * 0.17, h * 0.32, w * 0.9); brush(q, HAUL_TIME, w / 2, h * 0.68, h * 0.7, w * 0.96); }, { colour: 0xe2b33c, age: 0.35, seed: 8 }); P.opens.position.set(0, 1.67, 0.292); }
   P.barricade = barricadeGeo(r).build();
   // Traps
   { const s = new Geo(); s.mat('scratch', 0x4e412f).at(0, 0.03, 0, 0, -Math.PI / 2).card(0, -1.5, 1.25, 1.6).at(0, 0.031, 0, Math.PI + 0.1, -Math.PI / 2).card(0, -1.3, 1.1, 1.5); P.scrape = s.build();
@@ -179,7 +184,7 @@ export class Town {
       return root; });
     this.doors = town.doors.map((d, i) => { if (d.kind === 'cabin') return null; const h = town.houses[d.house], m = meshOf(Q.doors[(d.house * 5 + (d.kind === 'back' ? 1 : 0)) % 3]), inward = d.axis === 'x' ? (d.z > h.cz ? 1 : -1) : (d.x < h.cx ? 1 : -1); m.position.set(d.axis === 'x' ? d.ex : d.x, 0.02, d.axis === 'x' ? d.z : d.ez);
       const o = this.put(m, d.x, d.z, 1, { base: d.axis === 'x' ? 0 : -Math.PI / 2, inward, open: d.open ? 1 : 0, now: d.open ? 1 : 0, door: true }); m.rotation.y = o.base + o.inward * 1.75 * o.now;
-      if (d.sealed) { const s = meshOf(Q.sealed), out = d.axis === 'x' ? (d.z > h.cz ? 0 : Math.PI) : (d.x > h.cx ? Math.PI / 2 : -Math.PI / 2); s.position.set(d.x, 0, d.z); s.rotation.y = out; this.put(s, d.x, d.z, 1, { sealed: true }); } return o; });
+      if (d.sealed) { const s = meshOf(Q.sealed); s.add(P.opens.clone()); const out = d.axis === 'x' ? (d.z > h.cz ? 0 : Math.PI) : (d.x > h.cx ? Math.PI / 2 : -Math.PI / 2); s.position.set(d.x, 0, d.z); s.rotation.y = out; this.put(s, d.x, d.z, 1, { sealed: true }); } return o; });
     this.gaps = town.gaps.map(g => { const m = meshOf(Q.barricade); m.position.set(g.x, 0.02, g.z); m.rotation.y = g.axis === 'x' ? 0 : Math.PI / 2; return this.put(m, g.x, g.z, 1, { off: !g.blocked, gap: true }); });
     this.traps = town.traps.map(t => this.trap(t, Q)); this.places.set(town); this.shift(town, null);
   }

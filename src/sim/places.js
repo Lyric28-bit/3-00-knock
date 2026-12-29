@@ -59,7 +59,9 @@ export function layPlaces(town) {
   }));
 }
 export const placeAt = (town, x, z) => town.places.find(p => Math.abs(x - p.x) < 7 && Math.abs(z - p.z) < 7) || null;
-export const inPond = (town, x, z) => town.places.some(p => p.kind === 'pond' && Math.hypot(x - p.x, z - p.z) < POND);
+// The planks run from the bank to the back of the car, so nobody has to get wet.
+export const onJetty = (town, x, z) => town.places.some(p => { if (p.kind !== 'pond') return false; const q = placeLocal(p, x, z); return Math.abs(q.x - 0.5) < 0.62 && q.z > 2.7 && q.z < 6.5; });
+export const inPond = (town, x, z) => town.places.some(p => p.kind === 'pond' && Math.hypot(x - p.x, z - p.z) < POND) && !onJetty(town, x, z);
 
 // --- things beside the tracks ---------------------------------------------
 // [how many, metres across, metres deep, metres it needs round it]
@@ -97,6 +99,28 @@ export function sortLoot(town, r, base, dread) {
     const mine = town.items.filter(i => !i.haul && town.houses[i.house].ring === ring), score = new Map(mine.map(i => [i, dread(i) + r.range(0, 0.5)]));
     const values = mine.map(i => base.get(i)).sort((a, b) => b - a);
     mine.sort((a, b) => score.get(b) - score.get(a) || a.id - b.id).forEach((i, k) => { i.value = Math.round(values[k] * i.times); delete i.times; });
+  }
+}
+
+// Where each of them keeps its one find: in plain sight from the way in, right where nobody wants to stand.
+// y: how high it sits. Within a ring the worst place is served first.
+export const FINDS = {
+  church: { ring: 'deep', x: 0.24, y: 1.06, z: -4.3 },          // on the altar, at the far end
+  pond: { ring: 'deep', x: 0.5, y: 0.135, z: 3.15 },            // the last plank, beside the car
+  graveyard: { ring: 'mid', x: 2.62, y: 0.05, z: 3.75 },        // on a cloth at the lip of the open grave
+  chook: { ring: 'mid', x: 0, y: 0.06, z: 0.35 },               // in the straw between its feet
+  petrol: { ring: 'mid', x: -2.5, y: 0.935, z: -2.76 },         // on the counter, by the bell
+  playground: { ring: 'near', x: -2.5, y: 0.5, z: -3.5 }        // on the swing that is not moving
+};
+// The best small thing out of a house in the same ring, one from any house, none from the nailed-up one.
+// Moved, not made, so a night holds as many finds as before and they are worth the same.
+export function placeLoot(town) {
+  const used = new Set([town.haulHouse]);
+  for (const kind in FINDS) {
+    const S = FINDS[kind], p = town.places.find(p => p.kind === kind);
+    const it = town.items.filter(i => i.house >= 0 && !i.heavy && !i.haul && !used.has(i.house) && town.houses[i.house].ring === S.ring).sort((a, b) => b.value - a.value || a.id - b.id)[0];
+    if (!it) continue;
+    used.add(it.house); Object.assign(it, placePoint(p, S.x, S.z), { y: S.y, from: it.house, house: -1, place: p.id });
   }
 }
 

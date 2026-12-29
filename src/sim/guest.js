@@ -7,7 +7,7 @@ import { round } from './game.js';
 
 export const guestRules = {
   resetGuest() {
-    this.guest = { n: 0, mode: 'voice', x: 0, z: -160, yaw: 0, here: false, pathless: 0, t: 0, alone: new Map(), exposed: 0, flaw: 15, torch: false, bag: false, voice: null, ctrl: null, wave: 0,
+    this.guest = { n: 0, mode: 'voice', x: 0, z: -160, yaw: 0, here: false, pathless: 0, t: 0, alone: new Map(), exposed: 0, flaw: 15, torch: false, bag: false, voice: null, ctrl: null, wave: 0, loot: [], held: null, show: null, stuffed: 0, heldT: 20, dim: 0,
       sayAt: this.r.range(...TUNE.guestVoice.every), visitAt: null, bodies: [], atDoor: false, a: 0 };
     this.visit = null; this.visitLeft = null; this.cupboard = null; this.wearQueue = [];
   },
@@ -26,7 +26,7 @@ export const guestRules = {
     // Its breath never shows. It gets one other thing wrong, and less obviously each night.
     const flaws = this.night <= 2 ? [2 | 4, 2] : this.night <= 4 ? [2, 4, 8] : [4, 8];
     g.flaw = 14 & ~r.pick(flaws);
-    g.bag = r.chance(0.6); g.path = null; g.alone.clear();
+    g.bag = g.loot.length > 0 || r.chance(0.6); this.guestDress(g); g.path = null; g.alone.clear();
   },
 
   tickGuest(dt) {
@@ -160,7 +160,7 @@ export const guestRules = {
     if (g.ctrl) this.endWear();
     if (this.visit?.guest) { this.visit.guest = false; }
     Object.assign(g, { exposed: CONFIG.monsters.guest.exposed, here: true, seen: true, atDoor: false, path: null, away: this.farSpot(90, 160), visitAt: this.time + CONFIG.monsters.guest.exposed + 60 });
-    this.sound('scream', g.x, g.z, 0);
+    this.guestDrops(); this.sound('scream', g.x, g.z, 0);
   },
   mirror(p) {
     const g = this.guest;
@@ -225,7 +225,7 @@ export const guestRules = {
   // --- what everyone else is shown ----------------------------------------
   guestPerson(g) {
     const walking = g.exposed > 0;
-    return { n: g.n, x: round(g.x), z: round(g.z), l: 0, h: -1, y: +(g.yaw || 0).toFixed(2), p: 0, c: 0, t: g.torch && !walking ? 1 : 0, v: 0, ca: g.bag ? 'bag' : 0, po: walking ? 4 : g.wave > 0 ? 3 : 0, r: 0, lk: g.n ? g.flaw : 8 };
+    return { n: g.n, x: round(g.x), z: round(g.z), l: 0, h: -1, y: +(g.yaw || 0).toFixed(2), p: 0, c: 0, t: g.torch && !walking && !(g.dim > 0) ? 1 : 0, v: 0, ca: g.bag ? 'bag' : 0, hd: this.guestHand(), po: walking ? 4 : g.wave > 0 ? 3 : 0, r: 0, lk: g.n ? g.flaw : 8 };
   },
   // Through the peephole, even with no body to wear, there is a shape.
   peepShape(p) {

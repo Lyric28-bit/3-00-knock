@@ -184,7 +184,7 @@ export class Geo {
     this.M = this.stack.length ? this.stack[this.stack.length - 1].clone().multiply(m) : m; return this;
   }
   push() { this.stack.push(this.M.clone()); return this; }
-  pop() { this.stack.pop(); this.M = this.stack.length ? this.stack[this.stack.length - 1].clone() : new THREE.Matrix4(); return this; }
+  pop() { this.M = this.stack.pop() || new THREE.Matrix4(); return this; }
   vert(p, n, u, v, k = 1, bone = this.bone) {
     va.copy(p).applyMatrix4(this.M); vn.copy(n).transformDirection(this.M);
     const s = k * (this.shade ? this.shade(va.x, va.y, va.z) : 1);

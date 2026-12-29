@@ -149,12 +149,13 @@ addEventListener('pagehide', () => net?.close());
 const nameOf = codeName => Object.keys(settings.keys).find(k => settings.keys[k] === codeName);
 // Esc closes what is open. While it is held the mouse stays free: taking it back then makes the browser
 // see Esc as "let go of the mouse", and that would open the menu.
-let escHeld = false, escClosed = -1e9, menuAt = 0;
+let bagShut = -1e9, escHeld = false, escClosed = -1e9, menuAt = 0;
 const lock = () => { if (playing && !escHeld && !ui.blocking && document.pointerLockElement !== canvas) canvas.requestPointerLock()?.catch?.(() => {}); };
 addEventListener('keydown', e => {
   if (e.code === 'Escape') {
     escHeld = true;
     const open = ui.has('menu') ? 'menu' : ui.has('ledger') ? 'ledger' : '';
+    if (!open && (client?.satchel.close() || performance.now() - bagShut < 300)) return;
     if (!open) { if (!e.repeat && client && playing && !ui.blocking && !ui.has('report')) openMenu(); return; }      // only arrives here when the mouse is already free
     if (e.repeat || open === 'menu' && performance.now() - menuAt < 250) return;      // the same press that opened it
     escClosed = performance.now();
@@ -170,13 +171,14 @@ addEventListener('keydown', e => {
   if (n && !client.keys.has('crew')) lock();      // after Esc the browser wants a key or a click before it gives the mouse back
   if (n === 'crew' && client.me.dead && !client.day) { if (document.pointerLockElement) letGo = true; document.exitPointerLock(); ui.drawWheel(client); }
   const d = /^Digit([1-9])$/.exec(e.code)?.[1];
-  if (d) { if (client.me.dead) { const t = TRICKS.filter(t => t.k !== 'wear' || client.w?.me?.own)[d - 1]; if (t) { client.trick = t.k; ui.drawWheel(client); } } else { const g = client.gearList()[d - 1]; client.gear = client.gear === g ? null : g; if (client.gear) ui.say({ rope: 'Rope', wedge: 'Door wedge', flareGun: 'Flare gun', mirror: 'Mirror', decoy: 'Decoy' }[g]); } }
+  if (d) { if (client.me.dead) { const t = TRICKS.filter(t => t.k !== 'wear' || client.w?.me?.own)[d - 1]; if (t) { client.trick = t.k; ui.drawWheel(client); } } else if (client.satchel.open) client.satchel.digit(+d); else { const g = client.gearList()[d - 1]; client.gear = client.gear === g ? null : g; if (client.gear) ui.say({ rope: 'Rope', wedge: 'Door wedge', flareGun: 'Flare gun', mirror: 'Mirror', decoy: 'Decoy' }[g]); } }
 });
 addEventListener('keyup', e => { if (e.code === 'Escape') { escHeld = false; lock(); return; } if (!client) return; const n = nameOf(e.code); if (!n) return; if (client.keys.delete(n) && playing) client.release(n); if (n === 'crew' && client.me.dead) lock(); });
 addEventListener('blur', () => { escHeld = false; if (client) { for (const n of [...client.keys]) client.release(n); client.keys.clear(); } });
 canvas.addEventListener('mousedown', e => { if (!client || !playing) return; if (document.pointerLockElement !== canvas) return lock(); if (e.button === 0) client.click(); });
 addEventListener('mousemove', e => { if (client && document.pointerLockElement === canvas) client.look(e.movementX, e.movementY); });
 addEventListener('resize', () => view.resize());
+addEventListener('wheel', e => { if (client && playing && !ui.blocking) client.satchel.step(Math.sign(e.deltaY)); }, { passive: true });
 // Push to talk works everywhere: in the lobby, with the book open, in the menu. The radio key counts as well.
 const talking = new Set(), talkKey = e => e.code === settings.keys.talk || e.code === settings.keys.radio;
 addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox' || !talkKey(e)) return; talking.add(e.code); voice?.hold(true); });
@@ -187,6 +189,7 @@ document.addEventListener('pointerlockchange', () => {
   const on = document.pointerLockElement === canvas; if (on) { lockedOnce = true; return; }
   if (client) { for (const n of [...client.keys]) if (n !== 'crew') client.release(n); client.keys.clear(); }
   if (letGo) { letGo = false; return; }
+  if (client?.satchel.close()) { bagShut = performance.now(); return; }      // Esc with the bag open only closes the bag
   if (playing && lockedOnce && !ui.blocking && !ui.has('report') && performance.now() - escClosed > 400) openMenu();
 });
 ui.onBlock = b => { if (b) document.exitPointerLock?.(); else setTimeout(lock, 0); };

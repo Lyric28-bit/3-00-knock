@@ -19,6 +19,8 @@ export class MapTable {
     if (live) for (const [id, style] of t.hedges) { const h = hedgeInfo(id); g.strokeStyle = style === 1 ? '#7c813a' : '#8f7042'; g.lineWidth = style === 1 ? 4.5 : 2.5; g.setLineDash(style === 1 ? [] : [6, 4]); g.beginPath(); if (h.axis === 'x') { g.moveTo(px(h.x0), px(h.z)); g.lineTo(px(h.x1), px(h.z)); } else { g.moveTo(px(h.x), px(h.z0)); g.lineTo(px(h.x), px(h.z1)); } g.stroke(); }
     g.setLineDash([]); g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const h of t.houses) { g.fillStyle = '#a5773a'; g.fillRect(px(h.x0) - 4, px(h.z0) - 4, px(h.x1) - px(h.x0) + 8, px(h.z1) - px(h.z0) + 8); g.fillStyle = '#170f06'; g.font = '900 24px "Arial Narrow", Arial'; g.fillText(h.number, px(h.cx), px(h.cz) + 1.5); }
+    // The one that opens late, ringed in red pen.
+    if (live && t.houses[t.haulHouse]) { const h = t.houses[t.haulHouse], x = px(h.cx), y = px(h.cz), R = Math.max(px(h.x1) - px(h.x0), px(h.z1) - px(h.z0)) * 0.5 + 17; g.strokeStyle = '#e0301c'; g.lineWidth = 4.5; g.beginPath(); for (let i = 0; i <= 34; i++) { const a = -2.2 + i * 0.2, q = R + i * 0.16 + Math.sin(a * 2 + 1) * 2; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q * 0.94); } g.stroke(); }
     g.fillStyle = '#e0bc78'; g.fillRect(px(-7) - 4, px(-6) - 4, px(7) - px(-7) + 8, px(6) - px(-6) + 8); g.fillStyle = '#170f06'; g.beginPath(); g.moveTo(px(-7), px(0)); g.lineTo(px(0), px(-6)); g.lineTo(px(7), px(0)); g.fill(); g.fillRect(px(-4.5), px(0), px(4.5) - px(-4.5), px(6) - px(0));
   }
   update(dt, cab, inside) {

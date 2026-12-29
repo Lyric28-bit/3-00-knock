@@ -73,6 +73,11 @@ export class Person {
     const m = this.carried = itemMesh(name);
     if (name === 'bag') { this.bagHand = true; m.position.set(0, -0.86, 0); } else { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox, w = b.max.x - b.min.x; m.position.set(0, -0.12 - Math.min(0.45, (b.max.y - b.min.y) * 0.4), -0.36 - (b.max.z - b.min.z) / 2); if (w > 1.2) m.scale.setScalar(0.9); this.bone.chest.add(m); }
   }
+  // Something small in the hand that has no torch in it.
+  hold(name) {
+    if (this.holding === name) return; this.holding = name; this.item?.removeFromParent(); this.item = null; if (!name) return;
+    const m = this.item = itemMesh(name), b = m.geometry.boundingBox; this.itemAt = [-0.02 - b.min.y, -0.05 - (b.max.z - b.min.z) * 0.3]; this.bone.chest.add(m);
+  }
   // dt, what the server says, and whether we are looking through the peephole.
   update(dt, s, peep) {
     const b = this.bone, root = this.root, x = s.x, z = s.z, base = s.l < 0 ? -3 : 0;
@@ -102,6 +107,11 @@ export class Person {
     this.carry(s.ca || 0);
     if (two) { for (const S of ['L', 'R']) { b['arm' + S].rotation.x = 0.55 + 0.03 * sw; b['fore' + S].rotation.x = 0.95; b['arm' + S].rotation.z = S === 'L' ? 0.16 : -0.16; } b.chest.rotation.x += 0.12; }
     else if (s.ca === 'bag' && this.carried) { b['arm' + O].rotation.x = 0.05 + sw * 0.08 * go; b['fore' + O].rotation.x = 0.1; b['arm' + O].rotation.z = O === 'L' ? -0.2 : 0.2; if (this.carried.parent !== b['fore' + O]) b['fore' + O].add(this.carried); this.carried.position.set(O === 'L' ? -0.05 : 0.05, -0.72, 0); }
+    this.hold(two ? 0 : s.hd || 0);
+    if (this.item) {        // held up in front, the bag slung on that hip
+      const q = O === 'L' ? -1 : 1; b['arm' + O].rotation.set(0.5 + sw * 0.03 * go, 0, q * 0.02); b['fore' + O].rotation.x = 1.12; this.item.position.set(q * 0.2, -0.12 + this.itemAt[0], -0.42 + this.itemAt[1]); this.item.rotation.y = q * 0.25;
+      if (this.carried) { if (this.carried.parent !== b.hips) b.hips.add(this.carried); this.carried.position.set(q * 0.36, -0.42, 0.04); }
+    }
     if (po === 1) {         // upside down on a rope
       const sway = Math.sin(t * 1.3) * 0.12; root.position.y = base + 3.05; root.rotation.set(sway, s.y + Math.sin(t * 0.5) * 0.7, Math.PI + sway * 0.6, 'YXZ');
       const w = Math.sin(t * 7) * 0.25; b.legR.rotation.x = 0; b.legL.rotation.x = 0.9 + w; b.shinL.rotation.x = -1.3; b.shinR.rotation.x = 0; b.armL.rotation.set(2.7 + w, 0, -0.35); b.armR.rotation.set(2.9 - w, 0, 0.4); b.foreL.rotation.x = b.foreR.rotation.x = 0.3; b.hem.rotation.x = 0;
@@ -113,11 +123,11 @@ export class Person {
     }
     if (po !== 4 && b.foreL.scale.y !== 1) { b.chest.scale.set(1, 1, 1); b.foreL.scale.y = b.foreR.scale.y = 1; }
     if (this.number) this.number.visible = !!(s.lk & 2) && !peep;
-    this.mesh.castShadow = !!(s.lk & 8); if (this.carried) this.carried.castShadow = this.mesh.castShadow;
+    this.mesh.castShadow = !!(s.lk & 8); for (const m of [this.carried, this.item]) if (m) m.castShadow = this.mesh.castShadow;
     this.lit = torchOn && !peep;
     this.beam.material.uniforms.k.value = 1; this.torch.visible = !peep;
     // At the peephole everyone is the same dark shape, standing the same way.
-    this.dark.root.visible = !!peep; this.mesh.visible = !peep; if (this.carried) this.carried.visible = !peep;
+    this.dark.root.visible = !!peep; this.mesh.visible = !peep; for (const m of [this.carried, this.item]) if (m) m.visible = !peep;
     if (peep) { const q = this.dark.bone; q.chest.rotation.x = -0.05 + Math.sin(t * 1.1) * 0.01; q.head.rotation.x = -0.12; q.head.rotation.y = Math.sin(t * 0.3) * 0.08; for (const k of ['armL', 'armR']) q[k].rotation.x = 0.06; for (const L of ['legL', 'legR']) q[L].rotation.x = b[L].rotation.x; for (const L of ['shinL', 'shinR']) q[L].rotation.x = b[L].rotation.x; }
   }
   mouth(v) { root(this); return this.bone.head.localToWorld(v.set(0, 0.1, -0.24)); }

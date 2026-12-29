@@ -64,7 +64,7 @@ export const trapRules = {
       setBarricade(this.town, g.id, true); g.v++; g.work = 0;     // silent: that is the point
     } else if (t.kind === 'rotten') {
       this.sound('fall', t.x, t.z, CONFIG.noise.sprint, 0, p);
-      this.dropHeavy(p); this.teleport(p, t.x, t.z, -1, t.house);
+      this.dropHeavy(p); this.jolt(p); this.teleport(p, t.x, t.z, -1, t.house);
       p.stun = 1.2;
     } else if (t.kind === 'wrong') {
       const to = this.town.gaps[t.to], from = this.town.gaps[t.gap], h = this.town.houses[t.toHouse];

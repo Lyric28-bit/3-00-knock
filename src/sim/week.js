@@ -95,7 +95,7 @@ export const weekRules = {
       this.resetPlayer2(p);
       if (!first && p.alive && !p.wasDead) p.choices = this.r.shuffle(Object.keys(PERKS).filter(k => !p.perks.includes(k))).slice(0, 3);
       this.send(p.id, { t: 'night', seed: this.townSeed, night: this.night, upgrades: this.week.upgrades, phase: 'day' });
-      this.teleport(p, -3.4 + (i++) * 1.3, 4.3);
+      this.teleport(p, -0.6 + (i++) * 0.75, 4.3);      // clear of the laptop, so the board is all in view
       this.priv(p, 'perks', { have: p.perks, pick: p.choices?.length ? p.choices : null });
       if (p.alive) this.priv(p, 'alive');
     }
@@ -142,7 +142,7 @@ export const weekRules = {
     const best = pool.sort((a, b) => b.s - a.s)[0];
     this.report = { night: this.night, wipe: !!wipe, deaths: r.deaths.map(d => ({ ...d, body: this.bodyOf(d.n)?.state })), door: r.door, ghosts: Object.entries(r.ghosts).map(([n, g]) => ({ n: +n, ...g })), clips: r.clips, best: best ? { n: best.n, id: best.id } : null,
       loot: loot.reduce((s, l) => s + l.value, 0), haul: loot.some(l => l.haul), lost };
-    this.phase = 'sunrise'; this.left = TUNE.sunriseSeconds; this.night++;
+    this.tape = null; this.phase = 'sunrise'; this.left = TUNE.sunriseSeconds; this.night++;
     for (const p of this.players.values()) { p.hold = null; p.radio = false; }
     this.all({ t: 'event', e: 'sunrise', r: this.report });
     this.sendLobby();

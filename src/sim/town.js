@@ -7,8 +7,9 @@
 import { CONFIG } from '../config.js';
 import { TUNE } from '../tuning.js';
 import { rng } from '../rng.js';
-import { choosePlaces, layPlaces, layRoadside, sortLoot } from './places.js';
+import { choosePlaces, layPlaces, layRoadside, sortLoot, placeLoot } from './places.js';
 import { STORIES, dealStories } from './stories.js';
+import { nameByWorth } from './goods.js';
 
 export const L = TUNE.lattice.size;
 export const K = TUNE.lattice.reach;
@@ -29,7 +30,8 @@ export const STATIONS = {
   cupboard: { x: -6.4, z: 5.5, y: 1.2 }, phone: { x: 1.2, z: 0.15, y: 1.5 }, intercom: { x: 0.55, z: 5.85, y: 1.4 },
   intercomOut: { x: 0.55, z: 6.15, y: 1.4 }, peephole: { x: -0.5, z: 5.9, y: 1.62 }, cans: { x: 6.5, z: 5.5, y: 0.4 },
   generator: { x: 5.2, z: -3, y: 0.8 }, valve: { x: 1.5, z: -5.2, y: 1.2 }, breaker: { x: 0.12, z: -4, y: 1.5 },
-  camera: { x: -1, z: -5.4, y: 1.25 }, map: { x: -6.85, z: -3, y: 1.6 }, panic: { x: 4, z: 1.5, y: 1.2 }
+  camera: { x: -1, z: -5.4, y: 1.25 }, map: { x: -6.85, z: -3, y: 1.6 }, panic: { x: 4, z: 1.5, y: 1.2 },
+  tape: { x: -1.3, z: 2.6, y: 0.9 }
 };
 export const LEVERS = ['beacon', 'radio', 'map', 'cameras', 'fence'].map((k, i) => ({ k, x: -0.12, z: -5 + i * 0.6, y: 1.35 }));
 export const SPOTS = {
@@ -51,7 +53,8 @@ export const yawTo = (ax, az, bx, bz) => Math.atan2(-(bx - ax), -(bz - az));
 
 const LOOT = {
   small: ['pocket watch', 'silver spoons', 'camera', 'wedding ring', 'jar of coins', 'music tin', 'war medal', 'pearl string',
-    'brass compass', 'perfume bottle', 'hip flask', 'china dog', 'opera glasses', 'fountain pen', 'candlestick', 'snow globe'],
+    'brass compass', 'perfume bottle', 'hip flask', 'china dog', 'opera glasses', 'fountain pen', 'candlestick', 'snow globe',
+    'alarm clock', 'china vase', 'porcelain doll', 'black rock', 'warm egg'],
   heavy: ['grandfather clock', 'television', 'marble bust', 'sewing machine', 'gramophone', 'oil painting', 'safe', 'stuffed owl']
 };
 
@@ -439,6 +442,7 @@ export function buildTown(seed, night = 1, upgrades = {}) {
   {
     const [u, v] = r.pick(late.free.filter(([u, v]) => !late.keep.has(u + ',' + v) && late.roomOf(u, v) !== 0)), c = late.centre(u, v);
     town.items.push({ id: town.items.length, name: 'strongbox', value: TUNE.haul.value, heavy: true, piano: false, haul: true, x: c.x, z: c.z, house: late.id });
+    placeLoot(town);
   }
 
   // The cabin
@@ -504,6 +508,7 @@ export function buildTown(seed, night = 1, upgrades = {}) {
   }
 
   placeTraps(town, r, night);
+  nameByWorth(town);
   return town;
 }
 

@@ -5,18 +5,23 @@ import { STATIONS, LEVERS, SPOTS } from '../sim/town.js';
 import { TUNE } from '../tuning.js';
 import { Geo, U, GLOW, kit, meshOf } from './gfx.js';
 import { chairGeo } from './furniture.js';
-import { itemMesh, itemGeo } from './items.js';
+import { itemMesh, itemGeo, isSmall } from './items.js';
 import { hood } from './people.js';
 import { MapTable, Monitor } from './screens.js';
+import { Whiteboard, Laptop, painted, brush, arrow, note } from './written.js';
+import { BOARD, LAPTOP, TABLE, GLASSES } from '../signs.js';
 
 const TOP = 2.6, WOOD = 0x4d3a28, WOOD2 = 0x35271b, WALL = 0x5a4632, MAPW = 0x4b5146, PLANT = 0x57544c, TRIM = 0x3a2c1f, SHINGLE = 1.6;
 export const ROOMS = { main: [-6.96, -0.1, 0.02, 6.96, 2.62, 6.0], map: [-6.96, -0.1, -5.96, -0.02, 2.62, 0.0], plant: [0.02, -0.1, -5.96, 6.96, 2.62, 0.0], porch: [-6, -0.2, 6.0, 5, 3.0, 15] };
-const SWITCH = i => -4.36 + i * 0.24, SWITCH_Y = 1.32;
+const SWITCH = i => -4.36 + i * 0.24, SWITCH_Y = 1.32, CLOCK = 2.08;
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * clamp(t, 0, 1));
 const hoop = (x, y, z, r, n) => Array.from({ length: n + 1 }, (_, i) => [x + Math.cos(i / n * 6.2832) * r, y + Math.sin(i / n * 6.2832) * r, z]);
 
+// Where the big things stand: along the wall on both sides of the crate.
+const SIDE = [[0.95, 0, 0.1], [1.6, 0.05, -0.1], [-0.95, 0.1, 0.15], [1.0, -0.75, 0.3], [0.1, -0.95, 0], [1.75, -0.7, -0.3]];
+
 export class Cabin {
-  constructor() { this.root = new THREE.Group(); this.t = 0; this.own = []; this.flame = 1; this.map = new MapTable(); this.monitor = new Monitor(); this.chairAt = 0; this.bulbLevel = 0.55; }
+  constructor() { this.root = new THREE.Group(); this.t = 0; this.own = []; this.flame = 1; this.map = new MapTable(); this.monitor = new Monitor(); this.board = new Whiteboard(); this.laptop = new Laptop(); this.signs = this.paintSigns(); this.chairAt = 0; this.bulbLevel = 0.55; }
   mesh(g, mat, parent = this.root, o) { const m = meshOf(g, mat, o); this.own.push(m.geometry); parent.add(m); return m; }
   build(town, up = {}) {
     for (const g of this.own) g.dispose(); this.own = []; this.root.clear(); this.steel = !!up.steelDoor;
@@ -25,7 +30,7 @@ export class Cabin {
     this.solid = this.mesh(g, kit.solid); this.paint = this.mesh(t, kit.decal, this.root, { cast: false });
     this.moving(S, up);
     this.map.mesh.position.set(-6.835, 1.4, -3); this.map.mesh.rotation.y = Math.PI / 2; this.root.add(this.map.mesh); this.map.setTown(town);
-    this.monitor.mesh.position.set(-1.07, 1.19, -5.383); this.root.add(this.monitor.mesh);
+    this.monitor.mesh.position.set(-1.07, 1.19, -5.383); this.root.add(this.monitor.mesh); this.root.add(this.board.mesh, this.laptop.mesh, ...this.signs); this.bought(S, up);
   }
   shell(g, up) {
     const grime = (x, y) => (y < 0.3 ? 0.6 : y > 2.3 ? 0.62 : 1);
@@ -70,11 +75,12 @@ export class Cabin {
   }
   main(g, S) {
     { const { x, z } = S.ledger; g.mat('wood', WOOD).box(x, 0.78, z, 1.9, 0.06, 0.92).box(x, 0.7, z, 1.7, 0.1, 0.76); for (const a of [-1, 1]) for (const b of [-1, 1]) g.box(x + a * 0.82, 0.36, z + b * 0.36, 0.09, 0.7, 0.09);
-      g.at(x + 0.05, 0.83, z + 0.08, 0.1).mat('cloth', 0x4a2018).box(0, 0, 0, 0.66, 0.03, 0.44).mat('plain', 0xb7a985).box(-0.155, 0.025, 0, 0.29, 0.03, 0.4).box(0.155, 0.025, 0, 0.29, 0.03, 0.4).mat('plain', 0x40362a); for (let i = 0; i < 9; i++) g.box(-0.155, 0.042, -0.16 + i * 0.038, 0.2 + 0.04 * ((i * 7) % 3), 0.002, 0.006).box(0.155, 0.042, -0.16 + i * 0.038, 0.22 - 0.05 * ((i * 5) % 3), 0.002, 0.006); g.at(0, 0, 0);
-      g.mat('rust', 0xb0883a, { wet: 1 }); for (let i = 0; i < 4; i++) g.cyl(x + 0.55 + (i % 2) * 0.07, 0.83 + 0.02 * (i % 3), z - 0.2 + i * 0.05, 0.028, 0.028, 0.03 + 0.03 * (i % 3), 8); g.mat('rust', 0x3a4a3c, { wet: 0.5 }).box(x - 0.66, 0.89, z - 0.1, 0.34, 0.16, 0.24); g.mat('wool', 0x5a2c24).box(x, 0.03, z, 3.1, 0.012, 2.3).mat('wool', 0x5f5138).box(x, 0.034, z, 2.8, 0.012, 2.0); }
+      { const B = TABLE.book; g.at(B.x, 0.83, B.z, 0.14, 0, 0, 0.84).mat('cloth', 0x4a2018).box(0, 0, 0, 0.66, 0.03, 0.44).mat('plain', 0xb7a985).box(-0.155, 0.025, 0, 0.29, 0.03, 0.4).box(0.155, 0.025, 0, 0.29, 0.03, 0.4).mat('plain', 0x40362a); for (let i = 0; i < 9; i++) g.box(-0.155, 0.042, -0.16 + i * 0.038, 0.2 + 0.04 * ((i * 7) % 3), 0.002, 0.006).box(0.155, 0.042, -0.16 + i * 0.038, 0.22 - 0.05 * ((i * 5) % 3), 0.002, 0.006); g.at(0, 0, 0); }
+      this.computer(g); this.recorder(g);
+      g.mat('rust', 0xb0883a, { wet: 1 }); for (let i = 0; i < 4; i++) g.cyl(x - 0.32 + (i % 2) * 0.07, 0.83 + 0.02 * (i % 3), z - 0.36 + i * 0.05, 0.028, 0.028, 0.03 + 0.03 * (i % 3), 8); g.mat('wool', 0x5a2c24).box(x, 0.03, z, 3.1, 0.012, 2.3).mat('wool', 0x5f5138).box(x, 0.034, z, 2.8, 0.012, 2.0); }
     g.mat('rust', 0x2a2723, { wet: 0.4 }).cyl(-2, 2.38, 2.5, 0.01, 0.01, 0.4, 4).tube([{ p: [-2, 2.2, 2.5], r: 0.04 }, { p: [-2, 2.06, 2.5], r: 0.2 }], 10, { caps: false }); g.mat('plain', 0xffe0a8, { glow: 'lamp' }).ball(-2, 2.05, 2.5, 0.06, 0.07, 0.06);
     for (const [x, z] of [[-3.5, -3], [3.4, -3.2]]) g.mat('rust', 0x2a2723, { wet: 0.4 }).cyl(x, 2.45, z, 0.012, 0.012, 0.2, 4).tube([{ p: [x, 2.38, z], r: 0.04 }, { p: [x, 2.28, z], r: 0.16 }], 9, { caps: false }).mat('plain', 0xffe0a8, { glow: 'lamp' }).ball(x, 2.27, z, 0.05, 0.06, 0.05);
-    { const { x, z } = S.crate; g.at(x, 0, z).mat('wood', 0x5b452e); for (const a of [-1, 1]) { for (let i = 0; i < 3; i++) g.box(0, 0.12 + i * 0.2, a * 0.42, 0.94, 0.17, 0.035).box(a * 0.46, 0.12 + i * 0.2, 0, 0.035, 0.17, 0.84); for (const b of [-1, 1]) g.box(a * 0.43, 0.32, b * 0.39, 0.07, 0.64, 0.07); } g.mat('wood', 0x3a2c1e).box(0, 0.06, 0, 0.9, 0.04, 0.8).at(0, 0, 0); }
+    { const { x, z } = S.crate; g.at(x, 0, z).mat('wood', 0x5b452e); for (const a of [-1, 1]) { for (let i = 0; i < 3; i++) g.box(0, 0.12 + i * 0.2, a * 0.42, 0.94, 0.17, 0.035).box(a * 0.46, 0.12 + i * 0.2, 0, 0.035, 0.17, 0.84); for (const b of [-1, 1]) g.box(a * 0.43, 0.32, b * 0.39, 0.07, 0.64, 0.07); } g.mat('wood', 0x3a2c1e).box(0, 0.06, 0, 0.9, 0.04, 0.8); g.mat('wool', 0x6d5a38).box(0, 0.27, 0, 0.88, 0.05, 0.8).at(0, 0, 0); }
     { const { x, z } = S.fire; g.mat('brick', 0x5f453c).box(-6.5, 0.75, z - 0.6, 0.95, 1.5, 0.3).box(-6.5, 0.75, z + 0.6, 0.95, 1.5, 0.3).box(-6.5, 1.35, z, 0.95, 0.4, 0.92).box(-6.6, 2.1, z, 0.75, 1.1, 1.2).box(-5.8, 0.03, z, 0.6, 0.06, 1.6); g.mat('plain', 0x070605).box(-6.88, 0.6, z, 0.05, 1.2, 0.9).box(-6.5, 1.14, z, 0.9, 0.02, 0.9); g.mat('wood', WOOD2).box(-6.42, 1.6, z, 1.12, 0.09, 1.66);
       g.mat('bark', 0x2b2019).at(x - 0.08, 0.16, z - 0.03, 0.2).cyl(0, 0, 0, 0.07, 0.065, 0.66, 7, 'z').at(x + 0.08, 0.15, z, -0.15).cyl(0, 0, 0, 0.065, 0.07, 0.6, 7, 'z').at(x, 0.28, z, 0.5).cyl(0, 0, 0, 0.06, 0.055, 0.56, 7, 'z').at(0, 0, 0); g.mat('plain', 0xff6a20, { glow: 'fire' }).box(x, 0.09, z, 0.36, 0.05, 0.56); g.mat('rust', 0x1f1f20, { wet: 0.5 }); for (const s of [-1, 1]) g.box(x + 0.12, 0.2, z + s * 0.26, 0.42, 0.035, 0.03).cyl(x + 0.33, 0.24, z + s * 0.26, 0.018, 0.018, 0.4, 5);
       g.mat('bark', 0x4a3a2a); for (let i = 0; i < 9; i++) g.cyl(-6.5 + (i % 2) * 0.05, 0.1 + Math.floor(i / 3) * 0.15, z + 1.05 + (i % 3) * 0.17, 0.08, 0.075, 0.62, 7, 'x'); g.mat('rust', 0x8b6f3a, { wet: 0.8 }).cyl(-6.4, 1.73, z - 0.5, 0.05, 0.03, 0.16, 8); g.mat('plain', 0x8a8474).box(-6.4, 1.75, z + 0.4, 0.03, 0.22, 0.17); }
@@ -83,13 +89,13 @@ export class Cabin {
     for (const [z, a] of [[5.89, Math.PI], [6.11, 0]]) { g.at(S.intercom.x, 1.4, z, a).mat('rust', 0x6a6b66, { wet: 0.4 }).box(0, 0, 0.03, 0.2, 0.32, 0.06); g.mat('plain', 0x0c0c0c); for (let i = 0; i < 6; i++) g.box(0, 0.11 - i * 0.022, 0.061, 0.13, 0.009, 0.004); g.mat('plain', 0x8a2018, { wet: 0.8 }).cyl(0, -0.085, 0.07, 0.026, 0.026, 0.02, 10, 'z').mat('rust', 0x2a2a2a).cyl(0, 0.55, 0.012, 0.008, 0.008, 0.8, 4).at(0, 0, 0); }
     // Gear shelf
     g.at(5.4, 0, 5.6).mat('wood', WOOD).box(0, 1.14, 0, 1.9, 0.04, 0.6).box(0, 1.66, 0.12, 1.9, 0.035, 0.32); g.mat('rust', 0x2f2f2e); for (const x of [-0.8, 0.8]) g.box(x, 1.4, 0.26, 0.03, 0.6, 0.03).at(5.4 + x, 1.0, 5.7, 0, -0.7).box(0, 0, 0, 0.03, 0.03, 0.4).at(5.4, 0, 5.6); g.at(0, 0, 0);
-    g.mat('rust', 0x5d5038, { wet: 0.5 }).cyl(5.0, 1.75, 5.74, 0.06, 0.06, 0.15, 9).cyl(5.9, 1.74, 5.74, 0.05, 0.05, 0.12, 9); g.mat('cloth', 0x8a7a55); for (let i = 0; i < 5; i++) g.tube(hoop(0, 0, 0, 0.11, 10).map(([a, b]) => ({ p: [5.42 + a, 1.69 + i * 0.024, 5.74 + b], r: 0.014 })), 5, { caps: false });
+    g.mat('rust', 0x5d5038, { wet: 0.5 }).cyl(5.0, 1.75, 5.74, 0.06, 0.06, 0.15, 9).cyl(5.9, 1.74, 5.74, 0.05, 0.05, 0.12, 9);
     // Coats on hooks beside the door. One of them always looks like somebody.
     g.mat('wood', WOOD2).box(-2.7, 1.86, 5.88, 1.5, 0.1, 0.04); for (let i = 0; i < 4; i++) { const x = -3.3 + i * 0.4; g.mat('rust', 0x8a7a4a, { wet: 0.8 }).tube([{ p: [x, 1.86, 5.87], r: 0.01 }, { p: [x, 1.83, 5.78], r: 0.01 }, { p: [x, 1.88, 5.75], r: 0.012 }], 5); }
     g.at(-2.9, 1.66, 5.72, 0.35, -0.4); hood(g, 0x3b3a30, { wet: 0.3 }); g.at(-2.9, 0, 5.72).mat('cloth', 0x3b3a30, { wet: 0.3 }).tube([{ p: [0, 0.62, 0], rx: 0.27, ry: 0.13 }, { p: [0, 1.1, 0], rx: 0.22, ry: 0.11 }, { p: [0, 1.45, 0], rx: 0.2, ry: 0.1 }, { p: [0, 1.58, 0], rx: 0.07, ry: 0.06 }], 11, { squash: (i, a) => 0.86 + 0.28 * ((a * 5 + i) % 3) / 2 }); for (const s of [-1, 1]) g.tube([{ p: [s * 0.18, 1.44, 0], r: 0.075 }, { p: [s * 0.27, 1.1, 0], r: 0.07 }, { p: [s * 0.27, 0.86, -0.02], r: 0.075 }], 7); g.at(0, 0, 0);
     g.mat('plain', 0x15120f, { wet: 0.5 }); for (const x of [-3.5, -3.34, -2.3]) g.tube([{ p: [x, 0.02, 5.7], r: 0.06 }, { p: [x, 0.34, 5.72], r: 0.075 }], 8).tube([{ p: [x, 0.05, 5.74], r: 0.055 }, { p: [x, 0.05, 5.52], r: 0.045 }], 7);
     // Clock
-    g.at(-2, 2.02, 0.1).mat('wood', WOOD2, { wet: 0.3 }).cyl(0, 0, 0.03, 0.26, 0.25, 0.07, 20, 'z'); g.mat('plain', 0xb9ae8f).cyl(0, 0, 0.068, 0.215, 0.215, 0.01, 20, 'z'); g.mat('plain', 0x191510); for (let i = 0; i < 12; i++) { const a = i * 0.5236; g.at(-2 + Math.sin(a) * 0.18, 2.02 + Math.cos(a) * 0.18, 0.176, 0, 0, -a).box(0, 0, 0, i % 3 ? 0.01 : 0.02, i % 3 ? 0.03 : 0.045, 0.004); } g.at(0, 0, 0);
+    g.at(CLOCK, 2.02, 0.1).mat('wood', WOOD2, { wet: 0.3 }).cyl(0, 0, 0.03, 0.26, 0.25, 0.07, 20, 'z'); g.mat('plain', 0xb9ae8f).cyl(0, 0, 0.068, 0.215, 0.215, 0.01, 20, 'z'); g.mat('plain', 0x191510); for (let i = 0; i < 12; i++) { const a = i * 0.5236; g.at(CLOCK + Math.sin(a) * 0.18, 2.02 + Math.cos(a) * 0.18, 0.176, 0, 0, -a).box(0, 0, 0, i % 3 ? 0.01 : 0.02, i % 3 ? 0.03 : 0.045, 0.004); } g.at(0, 0, 0);
   }
   mapRoom(g, t, S) {
     const mid = LEVERS[2].z; g.at(-0.1, 0, mid, -Math.PI / 2).mat('rust', 0x4c534e, { wet: 0.35 }).box(0, 1.4, 0.03, 3.02, 0.86, 0.06); g.mat('rust', 0x353a37, { wet: 0.3 }).box(0, 1.84, 0.04, 3.08, 0.04, 0.09).box(0, 0.96, 0.04, 3.08, 0.04, 0.09); g.mat('plain', 0x0a0a0a); for (const l of LEVERS) g.box(l.z - mid, 1.33, 0.062, 0.06, 0.42, 0.006); g.mat('rust', 0x2c2c2c); for (const l of LEVERS) g.cyl(l.z - mid, 2.2, 0.03, 0.012, 0.012, 0.7, 5); g.at(0, 0, 0);
@@ -118,13 +124,13 @@ export class Cabin {
     this.switches = [0, 1, 2, 3].map(i => part(q => q.mat('plain', 0xb8b2a0, { wet: 0.7 }).box(0, 0, 0.04, 0.034, 0.05, 0.08), 0.165, SWITCH_Y, SWITCH(i), Math.PI / 2));
     this.valve = part(q => { q.mat('rust', 0x8a2a1c, { wet: 0.5 }).tube(hoop(0, 0, 0, 0.16, 14).map(p => ({ p, r: 0.018 })), 6, { caps: false }); for (let i = 0; i < 3; i++) q.at(0, 0, 0, 0, 0, i * 1.047).box(0, 0, 0, 0.3, 0.02, 0.02); q.at(0, 0, 0); }, 1.5, 1.2, -5.0);
     this.gauge = part(q => q.mat('plain', 0x8a2018).box(0, 0.035, 0, 0.014, 0.09, 0.004), 1.5, 1.55, -5.055);
-    this.hands = [[0.12, 0.018], [0.175, 0.011]].map(([l, w], i) => part(q => q.mat('plain', 0x100c08).box(0, l / 2 - 0.02, 0, w, l, 0.006), -2, 2.02, 0.184 + i * 0.006));
+    this.hands = [[0.12, 0.018], [0.175, 0.011]].map(([l, w], i) => part(q => q.mat('plain', 0x100c08).box(0, l / 2 - 0.02, 0, w, l, 0.006), CLOCK, 2.02, 0.184 + i * 0.006));
     this.receiver = part(q => q.mat('plain', 0x0f0f0f, { wet: 0.9 }).tube([{ p: [0, -0.1, 0], r: 0.045 }, { p: [0, -0.06, 0], r: 0.022 }, { p: [0, 0.08, 0], r: 0.018 }], 8), S.phone.x - 0.2, S.phone.y + 0.04, 0.16);
     this.cupboard = [-1, 1].map(s => part(q => { q.mat('wood', WOOD).box(0, 1.05, -s * 0.22, 0.035, 1.98, 0.42).mat('wood', WOOD2).box(0.02, 1.5, -s * 0.22, 0.012, 0.8, 0.28).box(0.02, 0.6, -s * 0.22, 0.012, 0.7, 0.28).mat('rust', 0x9a8248, { wet: 0.9 }).ball(0.04, 1.05, -s * 0.38, 0.022); }, -6.05, 0, 5.5 + s * 0.44));
     this.needle = part(q => q.mat('plain', 0x8a1a12).box(0, 0.035, 0, 0.012, 0.09, 0.004), 5.074, 1.19, -3, -Math.PI / 2);
     this.bulb = part(q => { q.mat('rust', 0x24221f, { wet: 0.4 }).cyl(0, 0.2, 0, 0.012, 0.012, 0.16, 5).cyl(0, 0.115, 0, 0.034, 0.03, 0.07, 8); q.mat('plain', 0x303030, { glow: 'bulb' }).ball(0, 0.02, 0, 0.074, 0.088, 0.074, 10, 8); q.mat('rust', 0x24221f); for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), s = Math.sin(a); q.tube([[0.05, 0.1], [0.1, 0.02], [0.06, -0.09], [0, -0.105]].map(([r, y]) => ({ p: [c * r, y, s * r], r: 0.004 })), 3, { caps: false }); } }, -0.5, 2.32, 6, 0, kit.solid, { cast: false });
     this.cans = Array.from({ length: 8 }, (_, i) => { const q = new Geo(); q.add(itemGeo('can')); const m = this.mesh(q); m.position.set(6.28 + (i % 2) * 0.38, 0.02 + (i > 5 ? 0.42 : 0), 5.2 + (Math.floor(i / 2) % 3) * 0.25); m.rotation.y = 0.1 * ((i * 7) % 3 - 1); return m; });
-    this.pile = ['jar of coins', 'candlestick', 'camera', 'china dog', 'music tin', 'snow globe', 'brass compass', 'perfume bottle', 'opera glasses', 'silver spoons', 'hip flask', 'pocket watch'].map((n, i) => { const m = itemMesh(n); m.position.set(2.5 + ((i * 0.37) % 0.6) - 0.3, 0.12 + Math.floor(i / 4) * 0.17, 5.5 + ((i * 0.53) % 0.5) - 0.25); m.rotation.set(0.2 * (i % 3 - 1), i * 1.9, 0.2 * (i % 2)); this.root.add(m); return m; });
+    this.heap = new THREE.Group(); this.root.add(this.heap); this.heapKey = '';
     this.chair = this.mesh(chairGeo()); this.placeChair();
     this.panic = up.panicRoom ? part(q => q.mat('rust', 0x606a6c, { wet: 0.4 }).box(0, 1.06, 0.48, 0.09, 2.1, 0.96).mat('rust', 0x474e50, { wet: 0.5 }).box(-0.05, 1.06, 0.48, 0.03, 0.14, 0.9).box(-0.05, 1.7, 0.48, 0.03, 0.14, 0.9).box(-0.05, 0.4, 0.48, 0.03, 0.14, 0.9).mat('plain', 0x9ca09c, { wet: 1 }).tube(hoop(0, 0, 0, 0.12, 12).map(([a, b]) => ({ p: [-0.1, 1.06 + b, 0.6 + a], r: 0.014 })), 5, { caps: false }), 4, 0.02, 1.02) : null;
     this.dogs = up.dog ? [dogLying(), dogUp()].map(q => { const m = this.mesh(q); m.position.set(-5.2, 0.03, 2.9); m.rotation.y = -1.9; return m; }) : null;
@@ -133,7 +139,54 @@ export class Cabin {
       for (let i = 0; i < 6; i++) for (const y of [0.35, 1.05]) { const a = -R + i * 4, gap = i === 2 || i === 3; if (gap && y > 1) continue; const yy = gap ? 0.06 : y, w = (x0, z0, x1, z1) => q.tube([{ p: [x0, y, z0], r: 0.007 }, { p: [(x0 + x1) / 2, yy - 0.05, (z0 + z1) / 2], r: 0.007 }, { p: [x1, y, z1], r: 0.007 }], 3, { caps: false }); w(a, -R, a + 4, -R); w(a, R, a + 4, R); w(-R, a, -R, a + 4); w(R, a, R, a + 4); }
       this.mesh(q); }
   }
-  placeChair() { const [x, z, a] = [[-2.1, 3.35, 0.2], [0.6, 3.3, 2.2], [-4.3, 1.1, -1.2], [-0.5, 4.7, 3.14], [2.6, 1.0, 0.7]][this.chairAt % 5]; this.chair.position.set(x, 0.02, z); this.chair.rotation.y = a; }
+  // An old luggable, all plastic and hinges, with the screen drawn in written.js.
+  computer(g) {
+    const { x, y, z, w, h, tilt } = LAPTOP, P = 0x8d8874, D = 0x5f5b4d; g.at(x, 0.81, z + 0.26).mat('plain', P, { wet: 0.25 }).box(0, 0.035, 0, w + 0.06, 0.07, 0.4); g.mat('plain', D).box(0, 0.072, -0.03, w - 0.04, 0.006, 0.2).box(0, 0.045, 0.202, 0.2, 0.012, 0.006); g.mat('plain', 0xb0a98f, { wet: 0.2 });
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 14 - (j === 4) * 6; i++) g.box((i - 6.5 + (j === 4) * 3) * 0.037 + (j % 2) * 0.006, 0.081, -0.108 + j * 0.038, 0.031, 0.014, 0.031); g.mat('plain', D).cyl(0.02, 0.078, 0.13, 0.022, 0.026, 0.018, 12); g.mat('plain', 0x9d2f22, { wet: 0.8 }).ball(0.02, 0.09, 0.13, 0.014);
+    g.at(x, y, z, 0, -tilt).mat('plain', P, { wet: 0.25 }); const o = 0.045, d = 0.05; g.box(0, 0, -0.03, w + o * 2, h + o * 2, d - 0.012); for (const s of [-1, 1]) g.box(s * (w / 2 + o / 2), 0, 0.004, o, h + o * 2, 0.03).box(0, s * (h / 2 + o / 2), 0.004, w, o, 0.03); g.mat('plain', D).box(w / 2 - 0.05, -h / 2 - o / 2, 0.021, 0.07, 0.014, 0.004).mat('plain', 0x4a9a5a, { wet: 1 }).box(-w / 2 + 0.02, -h / 2 - o / 2, 0.021, 0.012, 0.012, 0.004); g.at(0, 0, 0);
+    g.mat('plain', D).cyl(x - 0.2, 0.875, z + 0.075, 0.022, 0.022, 0.12, 8, 'x').cyl(x + 0.2, 0.875, z + 0.075, 0.022, 0.022, 0.12, 8, 'x').mat('plain', 0x101010).tube([{ p: [x + 0.3, 0.83, z + 0.1], r: 0.008 }, { p: [x + 0.36, 0.82, z - 0.1], r: 0.008 }, { p: [x + 0.3, 0.82, z - 0.24], r: 0.008 }, { p: [x + 0.3, 0.3, z - 0.29], r: 0.008 }, { p: [x + 0.3, 0.03, z - 0.3], r: 0.008 }], 5);
+  }
+  recorder(g) {
+    const { x, z } = TABLE.tape; g.at(x, 0.81, z).mat('plain', 0x24231f, { wet: 0.5 }).box(0, 0.03, 0, 0.36, 0.06, 0.25); g.mat('plain', 0x9a9a92, { wet: 0.8 }).box(0, 0.061, -0.035, 0.345, 0.004, 0.165); g.mat('plain', 0x151412, { wet: 0.7 }).box(-0.055, 0.064, -0.035, 0.2, 0.006, 0.13); g.mat('plain', 0xb9a27a).box(-0.055, 0.0675, -0.035, 0.16, 0.003, 0.098); g.mat('plain', 0x2a2118).box(-0.055, 0.0695, -0.03, 0.1, 0.002, 0.036);
+    g.mat('plain', 0x111010); for (let i = 0; i < 6; i++) g.box(0.118, 0.064, -0.02 + i * 0.012, 0.085, 0.003, 0.005); g.mat('plain', 0x3a0d0a).cyl(0.125, 0.066, -0.05, 0.008, 0.008, 0.008, 8); g.mat('rust', 0x8e8e88, { wet: 1 }).tube([{ p: [-0.17, 0.05, -0.125], r: 0.008 }, { p: [-0.17, 0.052, -0.165], r: 0.008 }, { p: [0.17, 0.052, -0.165], r: 0.008 }, { p: [0.17, 0.05, -0.125], r: 0.008 }], 5); g.at(0, 0, 0);
+  }
+  // Paint and card. Made once; the cabin is put together again round them every night.
+  paintSigns() {
+    const over = painted(2.5, 1.3, 420, (q, w, h) => { brush(q, 'LOOT GOES HERE', w / 2, h * 0.19, h * 0.36, w * 0.98); arrow(q, w / 2, h * 0.41, w / 2, h * 0.99, h * 0.27); }, { colour: 0xe0b23a, age: 0.55, seed: 4 }); over.position.set(STATIONS.crate.x, 1.6, 5.89); over.rotation.y = Math.PI;
+    const floor = painted(2.35, 0.62, 300, (q, w, h) => arrow(q, w * 0.01, h / 2, w * 0.99, h / 2, h * 0.42), { colour: 0xe0b23a, age: 1.1, seed: 8 }); floor.position.set(0.83, 0.026, 5.2); floor.rotation.x = -Math.PI / 2;
+    const out = painted(1.62, 0.86, 420, (q, w, h) => { brush(q, 'LOOT', w / 2, h * 0.2, h * 0.42, w * 0.9); brush(q, 'IN HERE', w / 2, h * 0.53, h * 0.3, w * 0.9); arrow(q, w * 0.06, h * 0.84, w * 0.96, h * 0.84, h * 0.13); }, { colour: 0xe0b23a, age: 0.6, seed: 6 }); out.position.set(-1.98, 1.62, 6.108);
+    const tag = note('PLAY ME', 0.25, 0.1); tag.position.set(TABLE.tape.x - 0.01, 0.885, TABLE.tape.z - 0.2); tag.rotation.set(-0.3, 0.06, 0); return [over, floor, out, tag];
+  }
+  // What is in the crate is what was put there. Big things stand beside it.
+  fill(names) {
+    const key = names.join(); if (key === this.heapKey) return; this.heapKey = key; this.heap.clear(); let small = 0, big = 0; const { x, z } = STATIONS.crate;
+    for (const n of names) {
+      const m = itemMesh(n), b = m.geometry.boundingBox || (m.geometry.computeBoundingBox(), m.geometry.boundingBox);
+      if (isSmall(n)) { if (small >= 34) continue; const i = small++, row = Math.floor(i / 6), k = i % 6, tight = row > 2 ? 0.66 : 1; m.position.set(x + ((k % 3) - 1) * 0.27 * tight + Math.sin(i * 5.3) * 0.04, 0.3 + row * 0.115, z + (k < 3 ? -0.18 : 0.18) * tight + Math.cos(i * 3.1) * 0.04); m.rotation.set(0.25 * Math.sin(i * 2.7), i * 1.9, 0.25 * Math.cos(i * 1.7)); }
+      else { if (big >= SIDE.length) continue; const [dx, dz, ry] = SIDE[big++]; m.position.set(x + dx, 0.024 - b.min.y, z + dz); m.rotation.y = ry; }
+      this.heap.add(m);
+    }
+  }
+  // Everything that has been bought is somewhere to be seen. The steel door, the dog, the peephole and the panic room are built above.
+  bought(S, up) {
+    const g = new Geo(), day = (q, x, y, z, ry = 0) => { const m = q.isMesh ? q : this.mesh(q); m.position.set(x, y, z); m.rotation.y = ry; this.root.add(m); this.byDay.push(m); }; g.jitter = 0; this.byDay = []; this.glasses = !!up.beacon;
+    // the spools and the key of the recorder, which move
+    this.spools = [-0.03, 0.03].map(d => { const q = new Geo(); q.mat('plain', 0xe2ddcc).cyl(0, 0, 0, 0.012, 0.012, 0.004, 9).mat('plain', 0x111010); for (let i = 0; i < 3; i++) q.at(0, 0, 0, i * 2.094).box(0.007, 0.0025, 0, 0.008, 0.002, 0.003); q.at(0, 0, 0); const m = this.mesh(q); m.position.set(TABLE.tape.x - 0.055 + d, 0.882, TABLE.tape.z - 0.03); return m; });
+    { const q = new Geo(); q.mat('plain', 0xb8b4a6, { wet: 0.6 }).box(0, 0, 0, 0.044, 0.03, 0.03); this.playKey = this.mesh(q); this.playKey.position.set(TABLE.tape.x - 0.02, 0.848, TABLE.tape.z + 0.132); for (let i = 0; i < 5; i++) if (i !== 2) g.mat('plain', i ? 0x6f6d64 : 0x9a2418, { wet: 0.6 }).box(TABLE.tape.x - 0.12 + i * 0.05, 0.848, TABLE.tape.z + 0.132, 0.044, 0.03, 0.03); }
+    // the board's frame, its tray, a pen on it and the light above
+    { const { x, y, w, h } = BOARD; g.mat('plain', 0x6f7274, { wet: 0.7 }); for (const s of [-1, 1]) g.box(x + s * (w / 2 + 0.02), y, 0.13, 0.05, h + 0.09, 0.05).box(x, y + s * (h / 2 + 0.02), 0.13, w, 0.05, 0.05); g.box(x, y - h / 2 - 0.045, 0.175, 0.9, 0.015, 0.1).mat('plain', 0x1c1d22).cyl(x - 0.2, y - h / 2 - 0.028, 0.18, 0.011, 0.011, 0.13, 7, 'x').mat('plain', 0xa3221c).cyl(x, y - h / 2 - 0.028, 0.19, 0.011, 0.011, 0.13, 7, 'x').mat('cloth', 0x4a4a52).box(x + 0.25, y - h / 2 - 0.02, 0.18, 0.14, 0.035, 0.055);
+      g.mat('rust', 0x8a6f34, { wet: 0.9 }); for (const s of [-0.5, 0.5]) g.tube([{ p: [x + s, 2.41, 0.1], r: 0.012 }, { p: [x + s, 2.5, 0.22], r: 0.012 }, { p: [x + s, 2.49, 0.4], r: 0.012 }], 6); g.cyl(x, 2.475, 0.42, 0.045, 0.045, 1.5, 10, 'x').mat('plain', 0xffe0a8, { glow: 'lamp' }).box(x, 2.432, 0.42, 1.44, 0.01, 0.05); }
+    { const x = S.crate.x + 0.3, z = 4.3; g.mat('rust', 0x2a2723, { wet: 0.4 }).cyl(x, 2.45, z, 0.01, 0.01, 0.3, 4).tube([{ p: [x, 2.32, z], r: 0.04 }, { p: [x, 2.2, z], r: 0.17 }], 9, { caps: false }).mat('plain', 0xffe0a8, { glow: 'lamp' }).ball(x, 2.19, z, 0.05, 0.06, 0.05); }
+    if (up.beacon) for (const q of GLASSES) { g.at(q.x, q.y - 0.115, q.z).mat('rust', 0x7d6433, { wet: 0.9 }).cyl(0, 0.02, 0, 0.055, 0.045, 0.04, 10).mat('plain', new THREE.Color(q.c).multiplyScalar(0.5).getHex(), { wet: 1 }).tube([{ p: [0, 0.04, 0], r: 0.04 }, { p: [0, 0.1, 0], r: 0.062 }, { p: [0, 0.16, 0], r: 0.048 }, { p: [0, 0.23, 0], r: 0.03 }], 10).at(0, 0, 0); }
+    if (up.generator) for (let i = 0; i < Math.min(2, up.generator); i++) { const z = i ? -5.1 : -0.95; g.at(6.35, 0.02, z).mat('rust', 0x7a3b22, { wet: 0.4 }).box(0, 0.1, 0, 1.0, 0.2, 0.8).cyl(0, 0.55, 0, 0.32, 0.32, 0.86, 14, 'x').mat('rust', 0x2c302c, { wet: 0.5 }).cyl(-0.46, 0.55, 0, 0.35, 0.35, 0.06, 14, 'x').cyl(0.46, 0.55, 0, 0.35, 0.35, 0.06, 14, 'x').box(0.05, 0.95, 0, 0.4, 0.2, 0.26).mat('plain', 0xb3ab95).cyl(-0.12, 1.06, 0.06, 0.07, 0.07, 0.03, 12); g.mat('plain', 0x141312).tube([{ p: [0.2, 0.95, i ? 0.2 : -0.2], r: 0.03 }, { p: [0.2, 1.1, i ? 0.7 : -0.7], r: 0.03 }, { p: [0.1, 0.95, i ? 1.72 : -1.72], r: 0.03 }], 7).at(0, 0, 0); }
+    if (up.rope) { g.mat('cloth', 0x8a7a55); for (let i = 0; i < 5; i++) g.tube(hoop(0, 0, 0, 0.12, 12).map(([a, b]) => ({ p: [5.42 + a, 1.69 + i * 0.026, 5.72 + b], r: 0.015 })), 5, { caps: false }); }
+    if (up.crowbar) g.at(4.24, 1.35, 5.86, 0, 0, 0.12).mat('rust', 0xa02a1c, { wet: 0.7 }).tube([{ p: [0, -0.36, 0], r: 0.016 }, { p: [0, 0.3, 0], r: 0.016 }, { p: [0.03, 0.37, 0], r: 0.017 }, { p: [0.09, 0.38, 0], r: 0.016 }, { p: [0.13, 0.33, 0], rx: 0.018, ry: 0.007 }], 7).mat('rust', 0x8a7a4a, { wet: 0.8 }).cyl(0.02, 0.24, 0.02, 0.01, 0.01, 0.07, 5, 'z').at(0, 0, 0);
+    if (up.torch) { g.mat('rust', 0x3a3a38, { wet: 0.4 }).box(5.3, 1.08, 5.36, 1.3, 0.04, 0.04); for (let i = 0; i < 4; i++) { const q = new Geo(); q.at(0, 0, 0, 0, -Math.PI / 2, 0, 1.5).mat('rust', 0xb08a1e, { wet: 0.6 }).tube([{ p: [0, 0, 0.12], r: 0.024 }, { p: [0, 0, -0.05], r: 0.024 }, { p: [0, 0, -0.1], r: 0.05 }, { p: [0, 0, -0.13], r: 0.052 }], 10).mat('plain', 0xcfd6d8, { wet: 1 }).cyl(0, 0, -0.131, 0.045, 0.045, 0.004, 10, 'z'); q.at(0, 0, 0); day(q, 4.82 + i * 0.32, 0.86, 5.33); } }
+    if (up.wedge) for (let i = 0; i < 4; i++) { const q = new Geo(); q.mat('wood', 0xa07a48).quad([-0.04, 0, 0.1], [0.04, 0, 0.1], [0.04, 0.07, -0.1], [-0.04, 0.07, -0.1]).quad([0.04, 0, -0.1], [-0.04, 0, -0.1], [-0.04, 0.07, -0.1], [0.04, 0.07, -0.1]).tri([0.04, 0, 0.1], [0.04, 0, -0.1], [0.04, 0.07, -0.1]).tri([-0.04, 0, -0.1], [-0.04, 0, 0.1], [-0.04, 0.07, -0.1]); day(q, 6.02 + (i % 2) * 0.12, 1.68 + (i > 1 ? 0.05 : 0), 5.68, 0.3 * i - 0.4); }
+    ['flareGun', 'mirror', 'decoy'].forEach((k, i) => { if (up[k]) day(itemMesh(k), 4.6 + i * 0.6, 1.165, 5.48, 0.4); });      // at night the real ones are there to be taken
+    this.mesh(g);
+  }
+  placeChair() { const [x, z, a] = [[-3.5, 2.7, -1.5], [0.6, 3.3, 2.2], [-4.3, 1.1, -1.2], [-0.5, 4.7, 3.14], [2.6, 1.0, 0.7]][this.chairAt % 5]; this.chair.position.set(x, 0.02, z); this.chair.rotation.y = a; }
   moved() { this.chairAt += 1 + Math.floor(Math.random() * 3); this.placeChair(); }
 
   update(dt, cab, s, near) {
@@ -152,10 +205,12 @@ export class Cabin {
     this.receiver.position.y = STATIONS.phone.y + 0.04 + (this.ringing && (t % 3) < 1.6 ? Math.abs(Math.sin(t * 50)) * 0.008 : 0);
     const hr = s.day ? 8 + (t / 60) % 2 : s.hour; this.hands[0].rotation.z = -(hr % 12) / 12 * 6.2832; this.hands[1].rotation.z = -(hr % 1) * 6.2832;
     this.cup = lerp(this.cup || 0, cab.cup ? 1 : 0, Math.min(1, dt * 3)); this.cupboard[0].rotation.y = this.cup * 1.9; this.cupboard[1].rotation.y = -this.cup * 1.9;
-    this.needle.rotation.z = lerp(1.2, -1.2, clamp(cab.tank ?? 1, 0, 1)); this.cans.forEach((m, i) => { m.visible = i < (cab.cans ?? 5); }); this.pile.forEach((m, i) => { m.visible = i < (cab.pile || 0); });
+    this.needle.rotation.z = lerp(1.2, -1.2, clamp(cab.tank ?? 1, 0, 1)); this.cans.forEach((m, i) => { m.visible = i < (cab.cans ?? 5); }); this.fill(s.crate || []);
     if (this.panic) { this.pan = lerp(this.pan || 0, cab.pan > 0 ? 1 : 0, Math.min(1, dt * 5)); this.panic.rotation.y = -(1 - this.pan) * 1.62; }
     if (this.dogs) { const b = cab.dog === 2, q = (t * 2.3) % 1, k = q < 0.25 ? Math.sin(q * 12.6) : 0; this.dogs[0].visible = !b; this.dogs[1].visible = b; this.dogs[0].scale.y = 1 + Math.sin(t * 1.4) * 0.012; this.dogs[1].position.set(-3.0, 0.03 + k * 0.05, 4.0); this.dogs[1].rotation.set(0.08 * k, Math.PI + 0.9, 0); }
-    this.map.update(dt, cab, near.inside); this.monitor.update(dt, cab, s.cam ?? 0);
+    const lit = cab.lit === 0 ? 0 : 1; this.map.update(dt, cab, near.inside); this.monitor.update(dt, cab, s.cam ?? 0); if (near.inside) { this.board.update(dt, s.board); this.laptop.update(dt, s.ledger, s.shopAt ?? -1, s.day, lit); }
+    this.playing = s.tape != null; if (this.playing) this.spools.forEach((m, i) => { m.rotation.y -= dt * (i ? 2.1 : 3.2); }); this.playKey.position.y = lerp(this.playKey.position.y, this.playing ? 0.836 : 0.848, Math.min(1, dt * 20)); this.taped = this.taped || this.playing;
+    for (const m of this.byDay) m.visible = !!s.day; this.colour = s.ledger?.colour;
   }
 
   // Every lamp and glow the cabin gives off this frame.
@@ -174,6 +229,12 @@ export class Cabin {
     const room = gen * (deciding ? 0.03 + 0.62 * Math.pow(left, 1.4) : 1); this.room = lerp(this.room ?? room, room, Math.min(1, dt * 10)); const R = this.room;
     G[GLOW.lamp].setRGB(5 * R, 3.3 * R, 1.5 * R); const W = 0.45 * R + 0.12 * B; G[GLOW.cabinWin].setRGB(W * 1.6, W * 0.95, W * 0.4);
     lamps.add(-2, 1.98, 2.5, 8.5, 1.5 * R, 0.98 * R, 0.5 * R, { box: ROOMS.main, wrap: 0.35 });
+    if (inside && near.room === 'main') {
+      // The picture light over the board, the screen on the table, and whichever glass is in the beacon.
+      lamps.add(BOARD.x, 2.42, 1.15, 4.2, 1.25 * R, 1.12 * R, 0.86 * R, { box: ROOMS.main, wrap: 0.5 }); lamps.add(STATIONS.crate.x + 0.3, 2.3, 4.3, 4.6, 0.95 * R, 0.66 * R, 0.36 * R, { box: ROOMS.main, wrap: 0.4 }); puffs.glow(STATIONS.crate.x + 0.3, 2.16, 4.3, 0.3, 0.16 * R, 0.1 * R, 0.045 * R); const L = this.laptop.light; lamps.add(LAPTOP.x, 1.12, LAPTOP.z + 0.42, 2.0, 0.10 * L, 0.17 * L, 0.32 * L, { box: ROOMS.main, wrap: 0.6 });
+      if (this.playing || (!this.taped && t % 1.6 < 0.8)) puffs.glow(TABLE.tape.x + 0.125, 0.905, TABLE.tape.z - 0.05, 0.035, 1.6, 0.09, 0.04);
+      if (this.glasses) for (const q of GLASSES) if (q.c === this.colour) { const c = new THREE.Color(q.c), f = 0.85 + 0.1 * Math.sin(t * 9 + q.z * 7) + 0.05 * Math.sin(t * 23); puffs.glow(q.x, q.y, q.z, 0.05, 3 * f, 2 * f, 0.9 * f); puffs.glow(q.x, q.y, q.z, 0.24, c.r * 0.55 * f, c.g * 0.55 * f, c.b * 0.55 * f); }
+    }
     const F = (this.chimney ? 0.35 : 1) * (0.8 + 0.12 * Math.sin(t * 9.1) + 0.1 * Math.sin(t * 14.7 + 1) + 0.08 * Math.sin(t * 23)) * (0.35 + 0.65 * left); G[GLOW.fire].setRGB(3.2 * F, 0.9 * F, 0.15 * F);
     lamps.add(-5.75, 0.55, 1.5, 6, 1.5 * F, 0.58 * F, 0.16 * F, { box: ROOMS.main, wrap: 0.3 });
     if (inside) {

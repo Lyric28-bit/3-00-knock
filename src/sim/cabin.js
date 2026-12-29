@@ -4,6 +4,7 @@ import { TUNE, SYSTEMS } from '../tuning.js';
 import { dist, clamp, lerp } from '../rng.js';
 import { STATIONS, LEVERS, SPOTS, inCabin, inPanic, setEdge } from './town.js';
 import { round } from './game.js';
+import { TAPE } from '../tape.js';
 
 
 export const cabinRules = {
@@ -14,6 +15,19 @@ export const cabinRules = {
       panic: { left: TUNE.panicSeconds, on: false, used: false }, breaker: null, dog: 0, dogAt: this.r.range(...TUNE.dog.nothingEvery), fenced: new Map()
     };
     this.attacks = []; this.intruders = [];
+  },
+  // The tape recorder on the table. One machine, so everybody hears the same part at the same moment.
+  pressTape(p) {
+    const s = STATIONS.tape;
+    if (p.l !== 0 || dist(p.x, p.z, s.x, s.z) > 3.6 || !(this.phase === 'day' || (this.phase === 'night' && !this.paused && p.alive && !p.stun && !p.snare))) return;
+    this.tape = this.tape ? null : { t: 0 }; this.sound('lever', s.x, s.z, 0);
+  },
+  tickTape(dt) {
+    if (this.tape && (this.tape.t += dt) >= TAPE.len) { this.tape = null; this.taped = true; }
+    // On the first night it starts by itself, once everybody is standing in the cabin.
+    if (this.taped || this.tape || this.phase !== 'night' || this.night !== 1) return;
+    const since = this.time - CONFIG.time.startHour * CONFIG.time.hourSeconds;
+    if (since > 10 || (since > 2.5 && this.living.every(p => !p.conn || p.ack === p.q))) { this.tape = { t: 0 }; this.taped = true; this.sound('lever', STATIONS.tape.x, STATIONS.tape.z, 0); }
   },
   units() { return CONFIG.keeper.power + (this.week.upgrades.generator || 0); },
   get powered() { return this.cab.tank > 0 && this.cab.cut <= 0; },
@@ -185,7 +199,7 @@ export const cabinRules = {
     for (const k of SYSTEMS) on[k] = this.works(k) ? 1 : 0;
     const v = { on, lit: (this.powered || this.minding) && c.dark <= 0 ? 1 : 0, tank: round(clamp(c.tank / CONFIG.keeper.tankSeconds, 0, 1)), cans: c.cans, prob: c.problems.map(q => ({ k: q.k, s: q.spot })), bulb: this.bulb(), ic: this.visit ? 1 : 0,
       weak: [...c.weak], atk: this.attacks.map(a => ({ s: a.spot, p: round(a.held / a.need) })), steam: c.steam > 0 ? 1 : 0, dots: null, cams: on.cameras, dog: this.week.upgrades.dog ? (c.dog > 0 ? 2 : 1) : 0,
-      cup: c.cup > 0 ? 1 : 0, pan: c.panic.on ? round(c.panic.left / TUNE.panicSeconds) : 0, pu: c.panic.used ? 1 : 0, br: c.breaker ? c.breaker.have.map(Number) : null, bw: c.breaker ? c.breaker.want.map(Number) : null, pile: this.pile.length, units: this.units() };
+      cup: c.cup > 0 ? 1 : 0, pan: c.panic.on ? round(c.panic.left / TUNE.panicSeconds) : 0, pu: c.panic.used ? 1 : 0, br: c.breaker ? c.breaker.have.map(Number) : null, bw: c.breaker ? c.breaker.want.map(Number) : null, pile: this.pile.length, val: this.pile.reduce((s, l) => s + l.value, 0), units: this.units() };
     if (near && on.map && !(c.steam > 0 && !ghost)) v.dots = this.dots();
     return v;
   },
