@@ -147,22 +147,33 @@ addEventListener('pagehide', () => net?.close());
 
 // --- keys and mouse -----------------------------------------------------------
 const nameOf = codeName => Object.keys(settings.keys).find(k => settings.keys[k] === codeName);
-const lock = () => { if (playing && !ui.blocking && document.pointerLockElement !== canvas) canvas.requestPointerLock()?.catch?.(() => {}); };
+// Esc closes what is open. While it is held the mouse stays free: taking it back then makes the browser
+// see Esc as "let go of the mouse", and that would open the menu.
+let escHeld = false, escClosed = -1e9, menuAt = 0;
+const lock = () => { if (playing && !escHeld && !ui.blocking && document.pointerLockElement !== canvas) canvas.requestPointerLock()?.catch?.(() => {}); };
 addEventListener('keydown', e => {
+  if (e.code === 'Escape') {
+    escHeld = true;
+    const open = ui.has('menu') ? 'menu' : ui.has('ledger') ? 'ledger' : '';
+    if (!open) { if (!e.repeat && client && playing && !ui.blocking && !ui.has('report')) openMenu(); return; }      // only arrives here when the mouse is already free
+    if (e.repeat || open === 'menu' && performance.now() - menuAt < 250) return;      // the same press that opened it
+    escClosed = performance.now();
+    if (open === 'menu') ui.panel('menu', null); else ui.openLedger(false);
+    return;
+  }
   if (!client || !playing || e.target.tagName === 'INPUT') return;
   const n = nameOf(e.code);
   if (n === 'crew' || n === 'up') e.preventDefault();
-  if (e.code === 'Escape' && ui.has('ledger')) { ui.openLedger(false); lock(); return; }
   if (n === 'radio') client.keys.add(n);          // the radio check works with the book open
   if (ui.blocking || e.repeat) return;
-  if (e.code === 'Escape' && !ui.has('report')) return openMenu();      // only arrives here when the mouse is already free
   if (n) { client.keys.add(n); client.press(n); }
+  if (n && !client.keys.has('crew')) lock();      // after Esc the browser wants a key or a click before it gives the mouse back
   if (n === 'crew' && client.me.dead && !client.day) { if (document.pointerLockElement) letGo = true; document.exitPointerLock(); ui.drawWheel(client); }
   const d = /^Digit([1-9])$/.exec(e.code)?.[1];
   if (d) { if (client.me.dead) { const t = TRICKS.filter(t => t.k !== 'wear' || client.w?.me?.own)[d - 1]; if (t) { client.trick = t.k; ui.drawWheel(client); } } else { const g = client.gearList()[d - 1]; client.gear = client.gear === g ? null : g; if (client.gear) ui.say({ rope: 'Rope', wedge: 'Door wedge', flareGun: 'Flare gun', mirror: 'Mirror', decoy: 'Decoy' }[g]); } }
 });
-addEventListener('keyup', e => { if (!client) return; const n = nameOf(e.code); if (!n) return; if (client.keys.delete(n) && playing) client.release(n); if (n === 'crew' && client.me.dead) lock(); });
-addEventListener('blur', () => { if (client) { for (const n of [...client.keys]) client.release(n); client.keys.clear(); } });
+addEventListener('keyup', e => { if (e.code === 'Escape') { escHeld = false; lock(); return; } if (!client) return; const n = nameOf(e.code); if (!n) return; if (client.keys.delete(n) && playing) client.release(n); if (n === 'crew' && client.me.dead) lock(); });
+addEventListener('blur', () => { escHeld = false; if (client) { for (const n of [...client.keys]) client.release(n); client.keys.clear(); } });
 canvas.addEventListener('mousedown', e => { if (!client || !playing) return; if (document.pointerLockElement !== canvas) return lock(); if (e.button === 0) client.click(); });
 addEventListener('mousemove', e => { if (client && document.pointerLockElement === canvas) client.look(e.movementX, e.movementY); });
 addEventListener('resize', () => view.resize());
@@ -171,11 +182,12 @@ document.addEventListener('pointerlockchange', () => {
   const on = document.pointerLockElement === canvas; if (on) { lockedOnce = true; return; }
   if (client) { for (const n of [...client.keys]) if (n !== 'crew') client.release(n); client.keys.clear(); }
   if (letGo) { letGo = false; return; }
-  if (playing && lockedOnce && !ui.blocking && !ui.has('report')) openMenu();
+  if (playing && lockedOnce && !ui.blocking && !ui.has('report') && performance.now() - escClosed > 400) openMenu();
 });
 ui.onBlock = b => { if (b) document.exitPointerLock?.(); else setTimeout(lock, 0); };
 
 function openMenu() {
+  menuAt = performance.now();
   ui.menu({
     playing, muted, resume: () => { ui.panel('menu', null); lock(); }, leave: () => { ui.panel('menu', null); quit(); menu(); },
     apply: () => { sound?.volume(settings.volume); voice?.gain(settings.mic); view.resize(); },
