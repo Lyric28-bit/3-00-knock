@@ -3,12 +3,15 @@ import * as THREE from 'three';
 import { rng, clamp } from '../rng.js';
 import { hedgeInfo, L, K, HALF, N, SOLID, forward } from '../sim/town.js';
 import { TUNE } from '../tuning.js';
-import { Geo, Near, U, kit, meshOf, worldMaterial } from './gfx.js';
+import { Geo, GLOW, Near, U, kit, meshOf, worldMaterial } from './gfx.js';
 import { furniture, barricadeGeo, chairGeo } from './furniture.js';
 import { itemMesh } from './items.js';
+import { Places, BARE, roadside, roadLight } from './places.js';
+import { placePoint } from '../sim/places.js';
+import { STYLE, PIECES, dress, dummyGeo } from './stories.js';
 
 const EXT = [0x6b6a5e, 0x5a4b3c, 0x59605a, 0x6f5f4a, 0x4b4f54, 0x5f3f34], TRIM = [0x4a463c, 0x39322a, 0x7a7566], PAPER = [0x6a6244, 0x4f5a4c, 0x6b4a40, 0x55526a, 0x6b6352, 0x5a4a34];
-const TOP = 2.6, HEAD = 2.12;
+const TOP = 2.6, HEAD = 2.12, GRID = new Set(['car', 'bath', 'lounge', 'letters', 'phonebox', 'fridge']);   // these fill the ground they were given
 
 // --- parts used by every town, built once ------------------------------------
 let P;
@@ -28,14 +31,14 @@ function parts() {
     for (let i = 0; i < 8; i++) for (const y of [0.5, 1.35]) g.at(-7 + i * 2, y + r.range(-0.05, 0.05), 0.07, 0, 0, r.range(-0.03, 0.03)).mat('wood', 0x453d31).box(0, 0, 0, 2.05, 0.1, 0.045);
     for (let i = 0; i < 88; i++) { if (r.chance(0.09)) continue; const h = r.range(1.45, 1.78); g.at(-7.92 + i * 0.182, h / 2 + 0.05, 0.115, 0, r.range(-0.02, 0.05), r.chance(0.07) ? r.range(-0.3, 0.3) : r.range(-0.03, 0.03)).mat('wood', r.pick([0x5a5346, 0x4f493d, 0x635946])).box(0, 0, 0, 0.145, h, 0.022, 'y'); }
     P.fence = [g.build()]; }
-  const tree = (seed, tall) => { const r = rng(seed), g = new Geo(), c = new Geo(); g.jitter = 0; g.mat('bark', 0x40382f, { wet: 0.12 });
+  const tree = (seed, tall) => { const r = rng(seed), g = new Geo(), c = new Geo(), hang = []; g.jitter = 0; g.mat('bark', 0x40382f, { wet: 0.12 });
     const grow = (x, y, z, dx, dy, dz, len, rad, depth) => { const pts = [{ p: [x, y, z], r: rad * (depth === 3 ? 1.5 : 1) }], n = depth === 3 ? 6 : 4, kids = [];
-      for (let i = 1; i <= n; i++) { dx += r.range(-0.2, 0.2); dz += r.range(-0.2, 0.2); dy += depth === 3 ? 0.1 : r.range(-0.12, 0.2); const l = Math.hypot(dx, dy, dz), s = len / n; x += dx / l * s; y += dy / l * s; z += dz / l * s; const q = rad * (1 - 0.68 * i / n); pts.push({ p: [x, y, z], r: q }); if (depth > 0 && i > (depth === 3 ? 1 : 0)) kids.push([x, y, z, q, i / n]); }
+      for (let i = 1; i <= n; i++) { dx += r.range(-0.2, 0.2); dz += r.range(-0.2, 0.2); dy += depth === 3 ? 0.1 : r.range(-0.12, 0.2); const l = Math.hypot(dx, dy, dz), s = len / n; x += dx / l * s; y += dy / l * s; z += dz / l * s; const q = rad * (1 - 0.68 * i / n); pts.push({ p: [x, y, z], r: q }); if (depth === 2 && i > 1) hang.push([x, y, z]); if (depth > 0 && i > (depth === 3 ? 1 : 0)) kids.push([x, y, z, q, i / n]); }
       g.tube(pts, depth === 3 ? 8 : depth === 2 ? 5 : 4, { caps: false });
       for (const [a, b, e, q, t] of kids) for (let k = 0; k < (depth === 3 ? 2 : 1); k++) { const w = r.range(0, 6.283), up = depth === 3 ? r.range(0.15, 0.8) : r.range(-0.25, 0.6); if (depth > 1) grow(a, b, e, Math.cos(w), up, Math.sin(w), len * r.range(0.3, 0.52) * (1.15 - t * 0.4), Math.max(0.018, q * 0.62), depth - 1); else c.mat('twig', 0x40382f, { sway: 0.02 }).at(a, b, e, w, r.range(-0.7, 0.7), r.range(-0.6, 0.6)).card(0, 0, 1.1, 1.3); }
       if (depth === 1) c.mat('twig', 0x40382f, { sway: 0.03 }).at(x, y, z, r.range(0, 6), r.range(-0.7, 0.7), r.range(-0.7, 0.7)).card(0, -0.2, 1.2, 1.4); };
     grow(0, -0.1, 0, 0, 1, 0, tall, 0.24, 3); for (let i = 0; i < 5; i++) { const a = i * 1.26 + 0.3; g.tube([{ p: [Math.cos(a) * 0.18, 0.35, Math.sin(a) * 0.18], r: 0.12 }, { p: [Math.cos(a) * 0.5, 0.08, Math.sin(a) * 0.5], r: 0.09 }, { p: [Math.cos(a) * 0.85, -0.06, Math.sin(a) * 0.85], r: 0.03 }], 5, { caps: false }); }
-    return [g.build(), c.build()]; };
+    const o = [g.build(), c.build()]; o.hang = hang.filter(([x, y, z]) => y > 2.7 && y < 4.4 && Math.hypot(x, z) > 0.7).sort((a, b) => a[1] - b[1])[0]; return o; };
   P.dead = [tree(11, 6.6), tree(29, 7.6)];
   { const g = new Geo(), c = new Geo(); g.jitter = 0; g.mat('bark', 0x352c25).tube([{ p: [0, -0.1, 0], r: 0.3 }, { p: [0.05, 0.6, 0], r: 0.19 }, { p: [0, 4, 0.05], r: 0.12 }, { p: [0, 9, 0], r: 0.03 }], 8, { caps: false });
     for (let t = 0; t < 14; t++) { const y = 1.5 + t * 0.56, len = 2.5 * (1 - t / 15.5) + 0.3; for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + t * 1.1 + r.range(-0.2, 0.2), k = (0.5 + 0.5 * t / 14) * r.range(0.8, 1.15); if (t < 3 && r.chance(0.5)) continue; c.mat('pine', new THREE.Color(0x36402c).multiplyScalar(k).getHex(), { sway: 0.02 }).at(0, y, 0, a, -1.95 + r.range(-0.18, 0.12) + t * 0.02).card(0, 0, len * 0.95, len, { v0: 1, v1: 0 }); } }
@@ -49,7 +52,7 @@ function parts() {
     const well = new Geo(); well.mat('stone', 0x67655d).tube([{ p: [0, 0, 0], r: 0.52 }, { p: [0, 0.78, 0], r: 0.48 }, { p: [0, 0.8, 0], r: 0.36 }, { p: [0, 0.3, 0], r: 0.36, k: 0.1 }], 12, { caps: false }).mat('plain', 0x020303, { wet: 1 }).cyl(0, 0.3, 0, 0.36, 0.36, 0.02, 12).mat('wood', 0x3f3427).box(-0.46, 1.0, 0, 0.1, 1.9, 0.1).box(0.46, 1.0, 0, 0.1, 1.9, 0.1).cyl(0, 1.5, 0, 0.06, 0.06, 0.9, 7, 'x'); well.mat('shingle', 0x4a443c); well.quad([-0.65, 1.75, 0.55], [0.65, 1.75, 0.55], [0.65, 2.25, 0], [-0.65, 2.25, 0]).quad([0.65, 1.75, -0.55], [-0.65, 1.75, -0.55], [-0.65, 2.25, 0], [0.65, 2.25, 0]).quad([-0.65, 2.23, 0], [0.65, 2.23, 0], [0.65, 1.73, 0.55], [-0.65, 1.73, 0.55]).quad([0.65, 2.23, 0], [-0.65, 2.23, 0], [-0.65, 1.73, -0.55], [0.65, 1.73, -0.55]); well.mat('cloth', 0x6a5c44).cyl(0, 1.15, 0, 0.012, 0.012, 0.7, 4);
     const grave = new Geo(); grave.at(0, 0, 0.1, 0.06, -0.09, 0.05).mat('stone', 0x6a6b66, { wet: 0.2 }).box(0, 0.4, 0, 0.56, 0.84, 0.13).tube([{ p: [0, 0.82, 0.065], rx: 0.28, ry: 0.2 }, { p: [0, 0.82, -0.065], rx: 0.28, ry: 0.2 }], 14); grave.mat('plain', 0x2a2a28).box(0, 0.72, -0.067, 0.28, 0.02, 0.006).box(0, 0.64, -0.067, 0.34, 0.02, 0.006).box(0, 0.54, -0.067, 0.2, 0.02, 0.006); grave.at(0, 0, 0).mat('dirt', 0x3a2f22).tube([{ p: [0, -0.05, -0.2], rx: 0.3, ry: 0.12 }, { p: [0, 0, -0.6], rx: 0.36, ry: 0.17 }], 8).at(0, 0, 0);
     const post = new Geo(); post.mat('wood', 0x4a4236).at(0, 0, 0, 0, 0.1, 0.07).box(0, 0.7, 0, 0.15, 1.5, 0.15, 'y').at(0, 0, 0); post.mat('rust', 0x5a5048).tube([{ p: [0, 1.2, 0.05], r: 0.008 }, { p: [0.3, 0.7, 0.2], r: 0.008 }, { p: [0.5, 0.05, 0.1], r: 0.008 }, { p: [0.15, 0.03, 0.4], r: 0.008 }], 4);
-    P.props = { lamp: lamp.build(), well: well.build(), grave: grave.build(), post: post.build() }; }
+    P.props = { lamp: lamp.build(), well: well.build(), grave: grave.build(), post: post.build(), ...roadside(rng(909)) }; }
   { const g = new Geo(), t = new Geo(); g.mat('wood', 0x4a4234).box(0, 1.05, 0, 0.12, 2.2, 0.12, 'y'); g.mat('wood', 0x6a5f4b); const y = 1.82, h = 0.17, x = 0.075; // board along -z with a point
     const tip = -0.92, neck = -0.68, back = 0.5; for (const s of [1, -1]) { const X = s * x + (s > 0 ? 0.015 : -0.015); const f = [[X, y - h, back], [X, y - h, neck], [X, y, tip], [X, y + h, neck], [X, y + h, back]]; const uv = f.map(q => [q[2], q[1]]); if (s > 0) { g.quad(f[0], f[1], f[3], f[4], [uv[0], uv[1], uv[3], uv[4]]); g.tri(f[1], f[2], f[3], [uv[1], uv[2], uv[3]]); } else { g.quad(f[1], f[0], f[4], f[3], [uv[1], uv[0], uv[4], uv[3]]); g.tri(f[2], f[1], f[3], [uv[2], uv[1], uv[3]]); } }
     const X = 0.09; g.quad([-X, y + h, back], [X, y + h, back], [X, y + h, neck], [-X, y + h, neck]).quad([-X, y + h, neck], [X, y + h, neck], [X, y, tip], [-X, y, tip]).quad([X, y - h, back], [-X, y - h, back], [-X, y - h, neck], [X, y - h, neck]).quad([-X, y - h, back], [X, y - h, back], [X, y + h, back], [-X, y + h, back]);
@@ -66,7 +69,7 @@ function parts() {
     const loop = new Geo(), ring = []; for (let i = 0; i <= 20; i++) { const a = i / 20 * 6.283; ring.push({ p: [Math.cos(a) * 0.46, 0.035 + 0.02 * Math.sin(a * 5), Math.sin(a) * 0.4], r: 0.016 }); } loop.mat('cloth', 0xa08c62).tube(ring, 5, { caps: false }).tube([{ p: [0.46, 0.04, 0], r: 0.016 }, { p: [0.8, 0.03, 0.1], r: 0.016 }, { p: [1.3, 0.1, 0.1], r: 0.016 }, { p: [1.45, 1.4, 0.1], r: 0.014 }, { p: [0.9, 5.4, 0.05], r: 0.012 }], 5).cyl(0.46, 0.05, 0, 0.03, 0.03, 0.08, 6, 'x'); P.snare = loop.build();
     const lv = new Geo(); for (let i = 0; i < 4; i++) lv.mat('litter', [0x6a5436, 0x574630][i % 2]).at(Math.cos(i * 1.7) * 0.3, 0.05 + i * 0.006, Math.sin(i * 1.7) * 0.28, i * 1.3, -Math.PI / 2).card(0, -0.45, 0.9, 0.9); P.snareLeaf = lv.build();
     const up = new Geo(); up.mat('cloth', 0xa08c62).cyl(0, 4.2, 0, 0.014, 0.014, 2.4, 5); P.rope = up.build();
-    const bog = new Geo(), R = TUNE.traps.bogRadius; bog.jitter = 0; const n = 26; for (let q = 0; q < 4; q++) for (let i = 0; i < n; i++) { const pt = (q, i) => { const a = i / n * 6.283, w = q === 4 ? 0.92 + 0.1 * Math.sin(a * 3 + 1) + 0.05 * Math.sin(a * 7) : 1; return [Math.cos(a) * R * w * q / 4, q === 4 ? 0.004 : 0.014, Math.sin(a) * R * w * q / 4]; }; bog.mat('dirt', q === 3 ? 0x1e1811 : 0x120f0b, { wet: q === 3 ? 0.7 : 1.5, scale: 1.3 }); const up = new THREE.Vector3(0, 1, 0), uv = p => [p[0] / 3, p[2] / 3], A = pt(q, i + 1), B = pt(q, i), C = pt(q + 1, i), D = pt(q + 1, i + 1); bog.quad(A, B, C, D, [uv(A), uv(B), uv(C), uv(D)], 1, up); }
+    const bog = new Geo(), R = TUNE.traps.bogRadius; bog.jitter = 0; const n = 26; for (let q = 0; q < 4; q++) for (let i = 0; i < n; i++) { const pt = (q, i) => { const a = i / n * 6.283, w = q === 4 ? 0.92 + 0.1 * Math.sin(a * 3 + 1) + 0.05 * Math.sin(a * 7) : 1; return [Math.cos(a) * R * w * q / 4, q === 4 ? 0.004 : 0.014, Math.sin(a) * R * w * q / 4]; }; bog.mat('dirt', q === 3 ? 0x1e1811 : 0x120f0b, { wet: q === 3 ? 0.7 : 1.5, scale: 1.3 }); const up = new THREE.Vector3(0, 1, 0), uv = p => [p[0] / 3, p[2] / 3], A = pt(q, i + 1), B = pt(q, i), C = pt(q + 1, i), D = pt(q + 1, i + 1); bog.quad(D, C, B, A, [uv(D), uv(C), uv(B), uv(A)], 1, up); }
     P.bog = bog.build(); const reeds = new Geo(); for (let i = 0; i < 26; i++) { const a = r.range(0, 6.283), q = R * r.range(0.8, 1.05); reeds.mat('blade', 0x4a4a28, { sway: 0.03 }).at(Math.cos(a) * q, 0, Math.sin(a) * q, r.range(0, 3)).card(0, 0, 0.6, r.range(0.6, 1.1)); } P.reeds = reeds.build();
     const m = new Geo(); m.mat('wood', 0x5a2f20, { wet: 0.5 }).box(0, 0.075, 0, 0.26, 0.15, 0.19); m.at(0, 0.15, 0.095, 0, 0.9).box(0, 0.095, 0.01, 0.26, 0.19, 0.03).at(0, 0, 0); m.mat('plain', 0x7a1f24).box(0, 0.152, 0, 0.23, 0.006, 0.16); m.mat('rust', 0xb08a3e, { wet: 1 }).cyl(0.05, 0.17, 0, 0.026, 0.026, 0.13, 9, 'x').cyl(-0.16, 0.08, 0, 0.007, 0.007, 0.07, 5, 'x').box(-0.195, 0.06, 0, 0.01, 0.055, 0.012).box(0, 0.075, -0.096, 0.05, 0.05, 0.004); m.mat('plain', 0xd8c8bc, { wet: 0.6 }).tube([{ p: [-0.07, 0.155, 0], r: 0.028 }, { p: [-0.07, 0.19, 0], r: 0.01 }, { p: [-0.07, 0.225, 0], r: 0.013 }], 7).ball(-0.07, 0.24, 0, 0.012); P.music = m.build();
     const sm = new Geo(); for (let i = 0; i < 9; i++) sm.at(r.range(-0.25, 0.25), 0.02, r.range(-0.25, 0.25), r.range(0, 6), 0, r.range(-0.3, 0.3)).mat(i % 3 ? 'wood' : 'rust', i % 3 ? 0x5a2f20 : 0xb08a3e, { wet: 0.6 }).box(0, 0, 0, r.range(0.05, 0.16), 0.02, r.range(0.03, 0.1)); P.musicBroken = sm.build(); }
@@ -75,13 +78,13 @@ function parts() {
 
 // --- one house ------------------------------------------------------------------
 function houseGeo(h, r, trapGap) {
-  const g = new Geo(), t = new Geo(), ext = r.pick(EXT), trim = r.pick(TRIM), papers = r.shuffle(PAPER).slice(0, 3), inX = (x, z) => x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1;
+  const Y = STYLE[h.story] || {}, g = new Geo(), t = new Geo(), ext = Y.ext ?? r.pick(EXT), trim = Y.trim ?? r.pick(TRIM), papers = Y.papers || r.shuffle(PAPER).slice(0, 3), inX = (x, z) => x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1;
   const roomAt = (x, z) => { let u, v; if (h.rot === 0) { u = x - h.x0; v = z - h.z0; } else if (h.rot === 1) { u = z - h.z0; v = h.D - (x - h.x0); } else if (h.rot === 2) { u = h.W - (x - h.x0); v = h.D - (z - h.z0); } else { u = h.W - (z - h.z0); v = x - h.x0; } if (h.flip) u = h.W - u; return h.roomOf(u, v); };
   const grime = (x, y) => (y < 0.3 ? 0.55 : y > 2.3 ? 0.62 : 1);
   g.jitter = 0;
   // A stretch of wall one metre long, skinned on both sides to suit what is there.
   const panel = (q, y0, y1) => { const cuts = [y0, ...[0.4, 2.15].filter(y => y > y0 + 0.02 && y < y1 - 0.02), y1];
-    for (const s of [1, -1]) { const px = q.axis === 'x' ? q.x : q.x + s * 0.5, pz = q.axis === 'x' ? q.z + s * 0.5 : q.z, inside = inX(px, pz); if (inside) g.mat('paper', papers[roomAt(px, pz)]); else g.mat('clap', ext, { wet: 0.08 });
+    for (const s of [1, -1]) { const px = q.axis === 'x' ? q.x : q.x + s * 0.5, pz = q.axis === 'x' ? q.z + s * 0.5 : q.z, inside = inX(px, pz); if (inside) g.mat(Y.burnt ? 'char' : 'paper', papers[roomAt(px, pz)]); else g.mat(Y.burnt ? 'char' : 'clap', ext, { wet: 0.08 });
       g.shade = grime; for (let i = 0; i + 1 < cuts.length; i++) { const a = cuts[i], b = cuts[i + 1], sz = g.size; let A, B; if (q.axis === 'x') { const z = q.z + s * 0.1; A = [s > 0 ? q.ex : q.ex + 1, 0, z]; B = [s > 0 ? q.ex + 1 : q.ex, 0, z]; } else { const x = q.x + s * 0.1; A = [x, 0, s > 0 ? q.ez + 1 : q.ez]; B = [x, 0, s > 0 ? q.ez : q.ez + 1]; }
         const ua = (q.axis === 'x' ? A[0] : -A[2]) * s / sz, ub = (q.axis === 'x' ? B[0] : -B[2]) * s / sz; g.quad([A[0], a, A[2]], [B[0], a, B[2]], [B[0], b, B[2]], [A[0], b, A[2]], [[ua, a / sz], [ub, a / sz], [ub, b / sz], [ua, b / sz]]); } g.shade = null;
       if (inside && y0 < 0.05) { g.mat('wood', trim); if (q.axis === 'x') g.box(q.x, 0.09, q.z + s * 0.112, 1, 0.16, 0.025); else g.box(q.x + s * 0.112, 0.09, q.z, 0.025, 0.16, 1); } } };
@@ -112,23 +115,24 @@ function houseGeo(h, r, trapGap) {
   g.mat('wood', trim); for (const x of [h.x0, h.x1]) for (const z of [h.z0, h.z1]) g.box(x, TOP / 2, z, 0.25, TOP, 0.25, 'yY');
   // Floor and ceiling in metre squares, dark where they meet a wall.
   const wallAt = new Set(); for (const w of [...h.walls, ...h.openings]) { wallAt.add(w.ex + ',' + w.ez); wallAt.add((w.axis === 'x' ? w.ex + 1 : w.ex) + ',' + (w.axis === 'x' ? w.ez : w.ez + 1)); }
-  g.shade = (x, y, z) => (wallAt.has(Math.round(x) + ',' + Math.round(z)) ? 0.5 : 1); const fl = r.pick([0x5a4531, 0x4c3a29, 0x5d5040]);
-  for (let x = h.x0; x < h.x1; x++) for (let z = h.z0; z < h.z1; z++) { g.mat('floor', fl, { wet: 0.12 }); const s = g.size; g.quad([x, 0.022, z + 1], [x + 1, 0.022, z + 1], [x + 1, 0.022, z], [x, 0.022, z], [[x / s, -(z + 1) / s], [(x + 1) / s, -(z + 1) / s], [(x + 1) / s, -z / s], [x / s, -z / s]]); g.mat('plaster', 0x6d675a); const q = g.size; g.quad([x, TOP, z], [x + 1, TOP, z], [x + 1, TOP, z + 1], [x, TOP, z + 1], [[x / q, z / q], [(x + 1) / q, z / q], [(x + 1) / q, (z + 1) / q], [x / q, (z + 1) / q]]); }
+  g.shade = (x, y, z) => (wallAt.has(Math.round(x) + ',' + Math.round(z)) ? 0.5 : 1); const fl = Y.burnt ? 0x2a2420 : r.pick([0x5a4531, 0x4c3a29, 0x5d5040]);
+  for (let x = h.x0; x < h.x1; x++) for (let z = h.z0; z < h.z1; z++) { g.mat('floor', fl, { wet: 0.12 }); const s = g.size; g.quad([x, 0.022, z + 1], [x + 1, 0.022, z + 1], [x + 1, 0.022, z], [x, 0.022, z], [[x / s, -(z + 1) / s], [(x + 1) / s, -(z + 1) / s], [(x + 1) / s, -z / s], [x / s, -z / s]]); const up = h.story === 'tree' && h.mid && Math.hypot(x + 0.5 - h.mid.x, z + 0.5 - h.mid.z) < 1.1; if (up || (Y.burnt && ((x * 7 + z * 13) % 11 + 11) % 11 < 6)) continue; g.mat('plaster', Y.burnt ? 0x2a2623 : 0x6d675a); const q = g.size; g.quad([x, TOP, z], [x + 1, TOP, z], [x + 1, TOP, z + 1], [x, TOP, z + 1], [[x / q, z / q], [(x + 1) / q, z / q], [(x + 1) / q, (z + 1) / q], [x / q, (z + 1) / q]]); }
   g.shade = null;
-  { const f = h.furniture.find(f => f.kind === 'table'), a = r.range(-0.2, 0.2); if (f) { g.mat('wool', 0x4a2c26).at(f.x, 0.03, f.z, a).box(0, 0, 0, 1.9, 0.008, 1.5).mat('wool', 0x6a5a40).box(0, 0.002, 0, 1.7, 0.008, 1.3).mat('wool', 0x4a2c26).box(0, 0.004, 0, 1.5, 0.008, 1.1).at(0, 0, 0); } }
+  { const f = h.furniture.find(f => f.kind === 'table' || f.kind === 'shrine'), a = r.range(-0.2, 0.2); if (f) { g.mat('wool', 0x4a2c26).at(f.x, 0.03, f.z, a).box(0, 0, 0, 1.9, 0.008, 1.5).mat('wool', 0x6a5a40).box(0, 0.002, 0, 1.7, 0.008, 1.3).mat('wool', 0x4a2c26).box(0, 0.004, 0, 1.5, 0.008, 1.1).at(0, 0, 0); } }
   // Roof: ridge along the longer side.
   { const lx = h.x1 - h.x0, lz = h.z1 - h.z0, alongX = lx >= lz, len = (alongX ? lx : lz) / 2 + 0.45, half = (alongX ? lz : lx) / 2 + 0.5, rise = half * 0.78, y = TOP - 0.06, th = 0.09; g.at(h.cx, y, h.cz, alongX ? 0 : Math.PI / 2);
-    const sag = r.range(0.05, 0.22), S = 4; g.mat('shingle', r.pick([0x3b3833, 0x453a31, 0x36393b]), { wet: 0.2 }); const z = g.size, H = i => rise - sag * Math.sin(i / S * 3.1416), X = i => -len + 2 * len * i / S, sl = Math.hypot(half, rise);
-    for (let i = 0; i < S; i++) for (const s of [1, -1]) { const a = s > 0 ? i : i + 1, b = s > 0 ? i + 1 : i; g.quad([X(a), -0.12 + th, s * half], [X(b), -0.12 + th, s * half], [X(b), H(b) + th, 0], [X(a), H(a) + th, 0], [[X(a) * s / z, 0], [X(b) * s / z, 0], [X(b) * s / z, sl / z], [X(a) * s / z, sl / z]]); }
-    g.mat('wood', 0x2a241d); for (let i = 0; i < S; i++) for (const s of [1, -1]) { const a = s > 0 ? i + 1 : i, b = s > 0 ? i : i + 1; g.quad([X(a), -0.12, s * half], [X(b), -0.12, s * half], [X(b), H(b), 0], [X(a), H(a), 0]); }
+    const sag = r.range(0.05, 0.22), S = 4; g.mat('shingle', Y.roof ?? r.pick([0x3b3833, 0x453a31, 0x36393b]), { wet: 0.2 }); const z = g.size, H = i => rise - sag * Math.sin(i / S * 3.1416), X = i => -len + 2 * len * i / S, sl = Math.hypot(half, rise);
+    const gone = (i, s) => Y.burnt && ((i * 3 + (s > 0 ? 1 : 0)) * 5 + h.id) % 8 < 5; for (let i = 0; i < S; i++) for (const s of [1, -1]) { if (gone(i, s)) continue; const a = s > 0 ? i : i + 1, b = s > 0 ? i + 1 : i; g.quad([X(a), -0.12 + th, s * half], [X(b), -0.12 + th, s * half], [X(b), H(b) + th, 0], [X(a), H(a) + th, 0], [[X(a) * s / z, 0], [X(b) * s / z, 0], [X(b) * s / z, sl / z], [X(a) * s / z, sl / z]]); }
+    g.mat('wood', 0x2a241d); if (Y.burnt) { g.mat('char', 0x2c2622); for (let q = -len + 0.3; q < len; q += 0.8) for (const s of [1, -1]) g.push().at(q, (rise - 0.12) / 2 - 0.05, s * half / 2, 0, s * Math.atan2(rise + 0.12, half)).box(0, 0, 0, 0.08, 0.12, sl * (0.75 + 0.25 * Math.abs(Math.sin(q * 5 + s)))).pop(); g.at(h.cx, y, h.cz, alongX ? 0 : Math.PI / 2).box(0, rise - 0.14, 0, len * 2, 0.14, 0.08).mat('wood', 0x2a241d); } for (let i = 0; i < S; i++) for (const s of [1, -1]) { if (gone(i, s)) continue; const a = s > 0 ? i + 1 : i, b = s > 0 ? i : i + 1; g.quad([X(a), -0.12, s * half], [X(b), -0.12, s * half], [X(b), H(b), 0], [X(a), H(a), 0]); }
     g.mat('wood', trim); for (const e of [-len, len]) for (const s of [1, -1]) g.push().at(e, (rise - 0.12) / 2 + 0.03, s * half / 2, 0, s * Math.atan2(rise + 0.12, half)).box(0, 0, 0, 0.06, 0.2, sl + 0.05).pop(); for (const s of [1, -1]) g.at(h.cx, y, h.cz, alongX ? 0 : Math.PI / 2).box(0, -0.12, s * half, len * 2, 0.16, 0.05);
     g.at(h.cx, 0, h.cz, alongX ? 0 : Math.PI / 2).mat('clap', ext); const e = (alongX ? lx : lz) / 2 + 0.1, w = (alongX ? lz : lx) / 2, c = g.size, gy = TOP + w / half * rise * 0.99; for (const s of [1, -1]) g.tri([s * e, TOP, s * w], [s * e, TOP, -s * w], [s * e, gy, 0], [[w / c, TOP / c], [-w / c, TOP / c], [0, gy / c]]);
     g.mat('brick', 0x5c4038).box(len * 0.45, TOP + rise, half * 0.28, 0.55, 1.9, 0.55, 'y').mat('brick', 0x4a342e).box(len * 0.45, TOP + rise + 0.96, half * 0.28, 0.66, 0.12, 0.66).at(0, 0, 0); }
-  for (const f of h.furniture) { g.jitter = 0.05; g.push().at(f.x, 0.024, f.z, f.yaw).push(); furniture[f.kind](g, r); g.pop().pop().at(0, 0, 0); }
+  for (const f of h.furniture) { g.jitter = 0.05; g.push().at(f.x, 0.024, f.z, f.yaw).push(); (PIECES[f.kind] || furniture[f.kind] || furniture.chair)(g, r); g.pop().pop().at(0, 0, 0); }
+  const lights = dress(h, g, t, r);
   // The outside cellar doors, and the trapdoor
   if (h.hatch) { const dx = h.hatch.x < h.x0 ? -1 : h.hatch.x > h.x1 ? 1 : 0, dz = h.hatch.z < h.z0 ? -1 : h.hatch.z > h.z1 ? 1 : 0; g.at(h.hatch.x, 0, h.hatch.z, Math.atan2(-dx, -dz)); g.mat('stone', 0x5f5d55).box(-0.62, 0.22, 0.1, 0.16, 0.5, 1.5).box(0.62, 0.22, 0.1, 0.16, 0.5, 1.5).box(0, 0.12, -0.62, 1.3, 0.26, 0.14); for (const s of [-1, 1]) { g.push().at(s * 0.29, 0.36, 0.05, 0, 0.2).mat('wood', 0x54402c, { wet: 0.2 }).box(0, 0, 0, 0.55, 0.05, 1.46).mat('rust', 0x4a4742, { wet: 0.5 }).box(0, 0.035, -0.45, 0.5, 0.015, 0.06).box(0, 0.035, 0.45, 0.5, 0.015, 0.06).tube([{ p: [-s * 0.2, 0.03, -0.12], r: 0.012 }, { p: [-s * 0.2, 0.08, -0.06], r: 0.012 }, { p: [-s * 0.2, 0.08, 0.06], r: 0.012 }, { p: [-s * 0.2, 0.03, 0.12], r: 0.012 }], 5).pop(); } g.at(0, 0, 0); }
   if (h.trapdoor) { g.at(h.trapdoor.x, 0.035, h.trapdoor.z).mat('floor', 0x3a2c1e).box(0, 0, 0, 0.86, 0.03, 0.86).mat('plain', 0x050403).box(0, -0.003, 0, 0.92, 0.03, 0.92).mat('rust', 0x6a6458, { wet: 0.8 }).box(-0.3, 0.02, 0.36, 0.1, 0.012, 0.1).box(0.3, 0.02, 0.36, 0.1, 0.012, 0.1).tube(Array.from({ length: 9 }, (_, i) => ({ p: [Math.cos(i / 8 * 6.283) * 0.06, 0.024, -0.3 + Math.sin(i / 8 * 6.283) * 0.06], r: 0.009 })), 4, { caps: false }).at(0, 0, 0); }
-  return [g, t];
+  return [g, t, lights];
 }
 function cellarGeo(h, r) {
   const g = new Geo(), y0 = -3, y1 = -0.25; g.jitter = 0.05; g.shade = (x, y) => (y < -2.7 ? 0.5 : y > -0.6 ? 0.45 : 1); g.mat('stone', 0x57544b, { wet: 0.35 });
@@ -153,7 +157,8 @@ export class Town {
     this.ground = new THREE.Mesh(g, this.groundMat); this.ground.receiveShadow = true; this.root.add(this.ground);
     const Q = parts(), pool = (geos, max, o) => { const n = new Near(geos, max, { depth: kit.depth, ...o }); for (const m of n.meshes) this.root.add(m); return n; }, two = ([a, b]) => [[a, kit.solid], [b, kit.cut]];
     this.hedges = pool(two(Q.hedge), 110, { reach: 9 }); this.fences = pool([[Q.fence[0], kit.solid]], 70, { reach: 9 }); this.pines = pool(two(Q.pine), 420, { reach: 3 }); this.dead = Q.dead.map(d => pool(two(d), 160, { reach: 3 }));
-    this.grass = pool([[Q.grass, kit.cut, false]], 1500); this.litter = pool([[Q.litter, kit.decal, false]], 260); this.props = {}; for (const k in Q.props) this.props[k] = pool([[Q.props[k], kit.solid]], 40);
+    this.places = new Places(this); { const g = new Geo(); dummyGeo(g); this.dummies = new THREE.InstancedMesh(g.build(), kit.solid, 12); this.dummies.frustumCulled = false; this.dummies.castShadow = this.dummies.receiveShadow = true; this.dummies.visible = false; this.root.add(this.dummies); }
+    this.grass = pool([[Q.grass, kit.cut, false]], 1500); this.litter = pool([[Q.litter, kit.decal, false]], 260); this.props = {}; for (const k in Q.props) { const q = Q.props[k]; this.props[k] = pool(Array.isArray(q) ? [[q[0], kit.solid], ...(q[1] ? [[q[1], kit.cut, false]] : [])] : [[q, kit.solid]], 40); }
   }
   clear() { for (const o of this.live) { o.root.removeFromParent(); for (const g of o.own || []) g.dispose(); } this.live = []; for (const p of [this.hedges, this.fences, this.pines, ...this.dead, ...Object.values(this.props)]) p.list = []; }
   // Anything with a place that is only drawn near by.
@@ -162,18 +167,21 @@ export class Town {
     this.clear(); this.town = town; this.day = day; const Q = parts(), r = rng(town.seed ^ 77);
     for (const t of town.trees) (t.dead ? this.dead[(t.x * 7 + t.z) & 1] : this.pines).add(t.x, t.z, t.yaw, t.s * (t.dead ? 1 : 0.95));
     for (let e = 0; e < 4; e++) for (let row = 0; row < 5; row++) for (let a = -HALF - 14; a < HALF + 14; a += 2.1) { const o = HALF - 0.4 + row * 2.4 + r.range(-0.8, 0.8), q = a + r.range(-0.8, 0.8), x = e === 0 ? q : e === 1 ? o : e === 2 ? q : -o, z = e === 0 ? -o : e === 1 ? q : e === 2 ? o : q; (r.chance(0.72) ? this.pines : this.dead[r.int(2)]).add(x, z, r.range(0, 6.28), r.range(0.9, 1.5)); }
-    for (const p of town.props) this.props[p.kind].add(p.x, p.z, p.yaw + 0.2);
+    for (const h of town.houses) if (h.story === 'tree' && h.mid) this.dead[h.id & 1].add(h.mid.x, h.mid.z, h.id, 1.32);
+    this.dress = town.houses.flatMap(h => h.furniture.filter(f => f.kind === 'dummy').map(f => ({ x: f.x, z: f.z, yaw: f.yaw, h }))).slice(0, 12);
+    for (const p of town.props) this.props[p.kind].add(p.x, p.z, p.yaw + (GRID.has(p.kind) ? 0 : 0.2));
+    for (const t of town.trees) if (t.hang) { const [x, y, z] = Q.dead[(t.x * 7 + t.z) & 1].hang, c = Math.cos(t.yaw), q = Math.sin(t.yaw); this.props[t.hang].add(t.x + (x * c + z * q) * t.s, t.z + (z * c - x * q) * t.s, t.yaw * 3, 1, y * t.s); }
     this.signs = town.signs.map(s => { const g = new THREE.Group(); g.add(meshOf(Q.sign[0]), meshOf(Q.sign[1], kit.decal, { cast: false })); g.position.set(s.x, 0, s.z); g.rotation.y = s.yaw; g.rotation.x = 0; this.put(g, s.x, s.z, 1); return g; });
     this.houses = town.houses.map(h => {
-      const hr = rng(town.seed + h.id * 991), wrong = town.traps.find(t => t.kind === 'wrong' && t.house === h.id), [s, c] = houseGeo(h, hr, wrong ? wrong.gap : -1), root = new THREE.Group(), a = s.build(), b = c.build(); root.add(meshOf(a), meshOf(b, kit.cut));
-      this.put(root, h.cx, h.cz, 9, { own: [a, b], house: h });
+      const hr = rng(town.seed + h.id * 991), wrong = town.traps.find(t => t.kind === 'wrong' && t.house === h.id), [s, c, lights] = houseGeo(h, hr, wrong ? wrong.gap : -1), root = new THREE.Group(), a = s.build(), b = c.build(); root.add(meshOf(a), meshOf(b, kit.cut));
+      this.put(root, h.cx, h.cz, 9, { own: [a, b], house: h, lights });
       if (h.cellar) { const k = cellarGeo(h, hr).build(), m = meshOf(k); m.visible = false; this.put(m, h.cx, h.cz, 9, { own: [k], cellar: h.id }); }
       return root; });
     this.doors = town.doors.map((d, i) => { if (d.kind === 'cabin') return null; const h = town.houses[d.house], m = meshOf(Q.doors[(d.house * 5 + (d.kind === 'back' ? 1 : 0)) % 3]), inward = d.axis === 'x' ? (d.z > h.cz ? 1 : -1) : (d.x < h.cx ? 1 : -1); m.position.set(d.axis === 'x' ? d.ex : d.x, 0.02, d.axis === 'x' ? d.z : d.ez);
       const o = this.put(m, d.x, d.z, 1, { base: d.axis === 'x' ? 0 : -Math.PI / 2, inward, open: d.open ? 1 : 0, now: d.open ? 1 : 0, door: true }); m.rotation.y = o.base + o.inward * 1.75 * o.now;
       if (d.sealed) { const s = meshOf(Q.sealed), out = d.axis === 'x' ? (d.z > h.cz ? 0 : Math.PI) : (d.x > h.cx ? Math.PI / 2 : -Math.PI / 2); s.position.set(d.x, 0, d.z); s.rotation.y = out; this.put(s, d.x, d.z, 1, { sealed: true }); } return o; });
     this.gaps = town.gaps.map(g => { const m = meshOf(Q.barricade); m.position.set(g.x, 0.02, g.z); m.rotation.y = g.axis === 'x' ? 0 : Math.PI / 2; return this.put(m, g.x, g.z, 1, { off: !g.blocked, gap: true }); });
-    this.traps = town.traps.map(t => this.trap(t, Q)); this.shift(town, null);
+    this.traps = town.traps.map(t => this.trap(t, Q)); this.places.set(town); this.shift(town, null);
   }
   trap(t, Q) {
     const root = new THREE.Group(), o = { kind: t.kind, sign: [], sprung: [], done: [] }, add = (list, geo, mat, y = 0) => { const m = meshOf(geo, mat, { cast: mat !== kit.decal }); m.position.y = y; root.add(m); list?.push(m); return m; };
@@ -205,7 +213,7 @@ export class Town {
       for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) { const x = (i + 0.5) / m - HALF, z = (j + 0.5) / m - HALF, t = clamp(((x - x0) * dx + (z - z0) * dz) / len, 0, 1), bend = Math.sin((x + z) * 0.35) * 0.35, q = Math.abs(Math.hypot(x - x0 - dx * t, z - z0 - dz * t) + bend * 0.5), o = (j * px + i) * 4, v = clamp(1.45 - q / 1.55, 0, 1) * 255, w = Math.exp(-((q - 0.62) ** 2) / 0.05) * 255; if (v > data[o]) data[o] = v; if (w > data[o + 1]) data[o + 1] = w; } };
     for (const e of town.dirt) { const h = hedgeInfo(e), x = (h.i - K) * L, z = (h.j - K) * L; line(x, z, x + (h.d ? 0 : L), z + (h.d ? L : 0)); }
     const yard = (x0, z0, x1, z1, k) => { for (let j = Math.floor((z0 - 3 + HALF) * m); j < (z1 + 3 + HALF) * m; j++) for (let i = Math.floor((x0 - 3 + HALF) * m); i < (x1 + 3 + HALF) * m; i++) { const x = (i + 0.5) / m - HALF, z = (j + 0.5) / m - HALF, d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)), o = (j * px + i) * 4; data[o] = Math.max(data[o], clamp(k - d / 2.6, 0, 1) * 255); if (d < 0.05) data[o + 2] = 255; } };
-    for (const h of town.houses) yard(h.x0, h.z0, h.x1, h.z1, 0.62); yard(-7, -6, 7, 6, 0.8); line(-0.5, 6, -0.5, 9.5); this.mask.needsUpdate = true;
+    for (const h of town.houses) yard(h.x0, h.z0, h.x1, h.z1, 0.62); yard(-7, -6, 7, 6, 0.8); for (const p of town.places) for (const [a, b, c, d] of BARE[p.kind]) { const u = placePoint(p, a, b), v = placePoint(p, c, d); yard(Math.min(u.x, v.x), Math.min(u.z, v.z), Math.max(u.x, v.x), Math.max(u.z, v.z), 0.35); } for (const p of town.props) if (GRID.has(p.kind)) { const q = Math.abs(Math.sin(p.yaw)) > 0.5, [a, b] = { car: [0.8, 2], bath: [0.4, 0.9], lounge: [0.9, 1.4] }[p.kind] || [0.45, 0.45], w = q ? b : a, d = q ? a : b; yard(p.x - w, p.z - d, p.x + w, p.z + d, 0.2); } line(-0.5, 6, -0.5, 9.5); this.mask.needsUpdate = true;
   }
   scatter(cx, cz, r) {   // grass and fallen leaves, worked out on the spot from the place itself
     const R = Math.min(r, 25), step = 1.02, m = this.px / (2 * HALF); this.grass.list.length = 0; this.litter.list.length = 0;
@@ -213,7 +221,18 @@ export class Town {
       const o = (clamp(Math.floor((z + HALF) * m), 0, this.px - 1) * this.px + clamp(Math.floor((x + HALF) * m), 0, this.px - 1)) * 4, path = this.data[o]; if (this.data[o + 2]) continue; if (c > 0.93 && this.litter.list.length < 255) this.litter.add(x, z, a * 6, 0.6 + b * 0.7); if (path > 110 + c * 60) continue; this.grass.add(x, z, b * 6.28, 0.7 + a * 0.8, 0, (0.5 + c * 0.9) * (1 - path / 300)); }
     this.grass.refresh(cx, cz, R); this.litter.refresh(cx, cz, R);
   }
+  // They only ever turn while you are not looking.
+  turnDummies(cam, vis, yaw) {
+    const D = this.dress || [], near = D.length && Math.hypot(D[0].h.cx - cam.x, D[0].h.cz - cam.z) < vis + 9 && cam.y > -0.1; this.dummies.visible = !!near; if (!near) return; const f = forward(yaw), m = new THREE.Matrix4(), home = cam.x > D[0].h.x0 && cam.x < D[0].h.x1 && cam.z > D[0].h.z0 && cam.z < D[0].h.z1;
+    D.forEach((o, i) => { const dx = o.x - cam.x, dz = o.z - cam.z, d = Math.hypot(dx, dz) || 1; if (home && (dx * f.x + dz * f.z) / d < 0.2) o.yaw = Math.atan2(dx, dz); m.makeRotationY(o.yaw); m.setPosition(o.x, 0.024, o.z); this.dummies.setMatrixAt(i, m); }); this.dummies.count = D.length; this.dummies.instanceMatrix.needsUpdate = true;
+  }
+  // What burns or glows out here, for the few lamps near enough to matter.
+  light(dt, lamps, puffs, cam, vis, day) {
+    const t = performance.now() / 1000, under = cam.y < -0.1; this.places.frame(dt, lamps, puffs, cam, vis, day, under); U.uGlow.value[GLOW.candle].setRGB(9, 5, 1.9); if (under) return; roadLight(this.town.props, lamps, puffs, cam, vis, day);
+    for (const o of this.live) if (o.lights?.length && o.root.visible) for (const l of o.lights) { const h = o.house, k = l.candle ? 0.84 + 0.1 * Math.sin(t * 11 + l.x) + 0.08 * Math.sin(t * 17.3 + l.z) : l.k ? l.k(t) : 1, [r, g, b] = l.c; lamps.add(l.x, l.y, l.z, l.reach, r * k, g * k, b * k, { wrap: 0.4, box: [h.x0, -0.2, h.z0, h.x1, 2.7, h.z1] }); if (l.flame) { puffs.glow(l.x, l.flame, l.z, 0.3, r * 0.3 * k, g * 0.3 * k, b * 0.3 * k); } }
+  }
   frame(dt, cam, vis, s) {
+    this.turnDummies(cam, vis, s.me?.yaw || 0);
     const r = vis + 9; this.ground.visible = cam.y > -0.1;
     if (Math.hypot(cam.x - this.at[0], cam.z - this.at[1]) > 2.5 || Math.abs(r - this.at[2]) > 1.5) { this.at = [cam.x, cam.z, r]; const R = r + 2.5; for (const p of [this.hedges, this.fences, this.pines, ...this.dead, ...Object.values(this.props)]) p.refresh(cam.x, cam.z, R); this.scatter(cam.x, cam.z, R); }
     const under = cam.y < -0.1 ? s.me.h : -1;

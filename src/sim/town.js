@@ -7,6 +7,8 @@
 import { CONFIG } from '../config.js';
 import { TUNE } from '../tuning.js';
 import { rng } from '../rng.js';
+import { choosePlaces, layPlaces, layRoadside, sortLoot } from './places.js';
+import { STORIES, dealStories } from './stories.js';
 
 export const L = TUNE.lattice.size;
 export const K = TUNE.lattice.reach;
@@ -178,7 +180,7 @@ export function routes(hedges) {
 export const allConnected = hedges => routes(hedges).reached === SPAN * SPAN;
 export function dirtFor(town) {
   const { from } = routes(town.hedges), dirt = new Set();
-  for (const h of town.houses) {
+  for (const h of [...town.houses, ...town.places]) {
     let c = (h.lj) * SPAN + h.li;
     while (from[c] !== c && from[c] >= 0) {
       const p = from[c], a = Math.min(c, p), i = a % SPAN, j = (a - i) / SPAN;
@@ -199,7 +201,8 @@ export function homeAngle(town, x, z) {
 
 // --- houses ---------------------------------------------------------------
 
-function planHouse(r, id, ring, li, lj) {
+function planHouse(r, id, ring, li, lj, story) {
+  const S = STORIES[story];
   const W = 8 + r.int(4), D = 7 + r.int(3), s = 4 + r.int(W - 7), t = 3 + r.int(D - 5);
   const rot = r.int(4), flip = r.chance(0.5);
   const sizeX = rot & 1 ? D : W, sizeZ = rot & 1 ? W : D;
@@ -218,7 +221,7 @@ function planHouse(r, id, ring, li, lj) {
     const axis = a.z === b.z ? 'x' : 'z';
     return { ex: Math.min(a.x, b.x), ez: Math.min(a.z, b.z), axis, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, u, v, o };
   };
-  const h = { id, ring, li, lj, W, D, s, t, rot, flip, x0: ox, z0: oz, x1: ox + sizeX, z1: oz + sizeZ, cx: ox + sizeX / 2, cz: oz + sizeZ / 2, number: id + 1 };
+  const h = { id, ring, story, li, lj, W, D, s, t, rot, flip, x0: ox, z0: oz, x1: ox + sizeX, z1: oz + sizeZ, cx: ox + sizeX / 2, cz: oz + sizeZ / 2, number: id + 1 };
   h.roomOf = (u, v) => (u < s ? 0 : v < t ? 1 : 2);
   h.map = map;
 
@@ -292,20 +295,35 @@ function planHouse(r, id, ring, li, lj) {
     return seen;
   };
   h.furniture = [];
-  const kinds = [['sofa', 'shelf', 'table', 'clock'], ['stove', 'shelf', 'table'], ['bed', 'wardrobe', 'chair']];
-  const wantRoom = [3, 2, 3];
-  for (const [u, v] of r.shuffle(cells)) {
-    const room = h.roomOf(u, v);
-    if (wantRoom[room] <= 0 || keep.has(u + ',' + v)) continue;
-    const wallSide = (u === 0 || u === s) ? [-1, 0] : (u === W - 1 || u === s - 1) ? [1, 0] : v === 0 ? [0, -1] : v === D - 1 ? [0, 1] : null;
-    if (!wallSide && !(room === 0 && !h.furniture.some(f => f.kind === 'table'))) continue;
+  const wantRoom = S.want.slice();
+  const wallSideOf = (u, v) => ((u === 0 || u === s) ? [-1, 0] : (u === W - 1 || u === s - 1) ? [1, 0] : v === 0 ? [0, -1] : v === D - 1 ? [0, 1] : null);
+  // Stand one thing in a cell, unless that would shut part of the house off.
+  const stand = (u, v, kind, tu, tv) => {
+    if (keep.has(u + ',' + v) || solid.has(u + ',' + v)) return null;
     solid.add(u + ',' + v);
-    if (flood(uF, D - 1).size + solid.size !== W * D) { solid.delete(u + ',' + v); continue; }
-    wantRoom[room]--;
-    const c = centre(u, v), kind = room === 0 && !h.furniture.some(f => f.kind === 'table') ? 'table' : r.pick(kinds[room]);
-    const q = wallSide ? map(u + 0.5 + wallSide[0], v + 0.5 + wallSide[1]) : { x: c.x, z: c.z + 1 };
-    h.furniture.push({ x: c.x, z: c.z, kind, yaw: yawTo(q.x, q.z, c.x, c.z), room, u, v });
+    if (flood(uF, D - 1).size + solid.size !== W * D) { solid.delete(u + ',' + v); return null; }
+    const c = centre(u, v), q = map(u + 0.5 + tu, v + 0.5 + tv), f = { x: c.x, z: c.z, kind, yaw: yawTo(q.x, q.z, c.x, c.z), room: h.roomOf(u, v), u, v };
+    h.furniture.push(f); return f;
+  };
+  // Chairs in rows, every one looking at the same bare wall.
+  if (S.rows) { const far = r.chance(0.5) ? 0 : D - 1; for (let v = 1; v < D - 1; v++) if ((v & 1) === (far & 1)) for (let u = 0; u < s; u++) if (r.chance(0.86)) stand(u, v, 'chair', 0, far ? -1 : 1); h.faces = far ? 1 : -1; }
+  if (S.mid) { const mid = cells.filter(([u, v]) => u > 0 && u < s - 1 && v > 1 && v < D - 2).sort((a, b) => Math.hypot(a[0] + 0.5 - s / 2, a[1] + 0.5 - D / 2) - Math.hypot(b[0] + 0.5 - s / 2, b[1] + 0.5 - D / 2)); for (const [u, v] of mid) if ((h.mid = stand(u, v, S.mid, 0, 1))) break; }
+  // A laid table goes in the open, with its chairs drawn up to it.
+  if (S.table) for (const [u, v] of r.shuffle(cells.filter(([u, v]) => u > 0 && u < s - 1 && v > 0 && v < D - 1))) {
+    const t = stand(u, v, 'table', 0, 1); if (!t) continue;
+    for (const [du, dv] of r.shuffle([[1, 0], [-1, 0], [0, 1], [0, -1]])) if (wantRoom[0] > 0 && stand(u + du, v + dv, S.rooms[0][0], du, dv)) wantRoom[0]--;
+    break;
   }
+  for (const [u, v] of r.shuffle(cells)) {
+    const room = h.roomOf(u, v), plain = !S.rows && !S.table && !S.mid && room === 0 && S.rooms[0].includes('sofa') && !h.furniture.some(f => f.kind === 'table');
+    if (wantRoom[room] <= 0 || keep.has(u + ',' + v)) continue;
+    const wallSide = wallSideOf(u, v);
+    if (!wallSide && !plain) continue;
+    if (stand(u, v, plain ? 'table' : r.pick(S.rooms[room]), ...(wallSide || [0, 1]))) wantRoom[room]--;
+  }
+  // The one thing the story does not work without takes somebody else's spot if it has to.
+  if (S.must && !h.furniture.some(f => f.kind === S.must)) { const f = h.furniture.filter(f => f.kind !== 'table').sort((a, b) => b.room - a.room)[0]; if (f) f.kind = S.must; }
+  h.set = !!S.table || !h.furniture.some(f => f.kind === 'table');   // nothing for the table scare to lay
   h.free = cells.filter(([u, v]) => !solid.has(u + ',' + v));
   h.solid = solid;
   h.flood = flood;
@@ -351,7 +369,7 @@ export function buildTown(seed, night = 1, upgrades = {}) {
   };
 
   // Where the houses stand.
-  const taken = [];
+  const taken = [], stories = dealStories(r);
   for (const ring of ['near', 'mid', 'deep']) {
     const c = CONFIG.town.rings[ring], spots = [];
     for (let j = 0; j < SPAN; j++) for (let i = 0; i < SPAN; i++) {
@@ -371,8 +389,9 @@ export function buildTown(seed, night = 1, upgrades = {}) {
       }
       gap *= 0.9;
     }
-    for (const [i, j] of chosen) { taken.push([i, j]); town.houses.push(planHouse(r, town.houses.length, ring, i, j)); }
+    for (const [i, j] of chosen) { taken.push([i, j]); town.houses.push(planHouse(r, town.houses.length, ring, i, j, stories[ring].pop())); }
   }
+  town.places = choosePlaces(r, town.houses);
 
   // One deep house stays sealed until late, with the night's best haul inside.
   // No cellar and no open windows, so nobody gets in early or gets stuck there.
@@ -381,6 +400,7 @@ export function buildTown(seed, night = 1, upgrades = {}) {
   late.cellar = false; late.hatch = late.hatchIn = late.trapdoor = undefined;
   for (const o of late.openings) if (o.kind === 'window') o.boarded = true;
 
+  const base = new Map();
   for (const h of town.houses) {
     for (const w of h.walls) setEdge(town, w.ex, w.ez, w.axis, true);
     for (const o of h.openings) {
@@ -404,13 +424,17 @@ export function buildTown(seed, night = 1, upgrades = {}) {
     for (let k = 0; k < ring.items; k++) {
       const [u, v] = places[k % places.length], c = h.centre(u, v), heavy = r.chance(CONFIG.town.heavyChance);
       const piano = heavy && r.chance(TUNE.piano.chance);
-      let value = r.range(ring.value[0], ring.value[1]);
-      if (heavy) value *= CONFIG.town.heavyValue;
-      if (piano) value *= TUNE.piano.value;
-      town.items.push({ id: town.items.length, name: piano ? 'piano' : r.pick(heavy ? LOOT.heavy : LOOT.small), value: Math.round(value),
-        heavy, piano, x: c.x + (heavy ? 0 : r.range(-0.3, 0.3)), z: c.z + (heavy ? 0 : r.range(-0.3, 0.3)), house: h.id });
+      const it = { id: town.items.length, name: piano ? 'piano' : r.pick(heavy ? LOOT.heavy : LOOT.small), value: 0, times: (heavy ? CONFIG.town.heavyValue : 1) * (piano ? TUNE.piano.value : 1),
+        heavy, piano, x: c.x + (heavy ? 0 : r.range(-0.3, 0.3)), z: c.z + (heavy ? 0 : r.range(-0.3, 0.3)), house: h.id };
+      base.set(it, r.range(ring.value[0], ring.value[1])); town.items.push(it);
     }
   }
+  // Worse houses, and the far end of each one, hold the better finds.
+  sortLoot(town, r, base, i => {
+    const h = town.houses[i.house], f = h.openings.find(o => o.kind === 'front');
+    const bad = town.places.some(p => ['graveyard', 'pond', 'church', 'chook'].includes(p.kind) && Math.max(Math.abs(p.li - h.li), Math.abs(p.lj - h.lj)) <= 2);
+    return STORIES[h.story].dread + Math.hypot(i.x - f.x, i.z - f.z) / 10 + (bad ? 0.3 : 0);
+  });
 
   {
     const [u, v] = r.pick(late.free.filter(([u, v]) => !late.keep.has(u + ',' + v) && late.roomOf(u, v) !== 0)), c = late.centre(u, v);
@@ -449,10 +473,11 @@ export function buildTown(seed, night = 1, upgrades = {}) {
     }
   }
   for (const [e, style] of wanted) setHedge(town, e, style);
+  layPlaces(town);
   town.dirt = dirtFor(town);
 
   // Trees keep off the tracks, which run through the middle of each lattice cell.
-  const isHouse = new Set(town.houses.map(h => h.li + ',' + h.lj));
+  const isHouse = new Set([...town.houses, ...town.places].map(h => h.li + ',' + h.lj));
   for (let j = 0; j < SPAN; j++) for (let i = 0; i < SPAN; i++) {
     if (isHouse.has(i + ',' + j) || Math.max(Math.abs(i - K), Math.abs(j - K)) === 0) continue;
     const n = 1 + r.int(4);
@@ -467,11 +492,13 @@ export function buildTown(seed, night = 1, upgrades = {}) {
     }
   }
 
+  layRoadside(town, r);
+
   // Signposts, true at first.
   const junctions = r.shuffle([...town.dirt]).slice(0, TUNE.signs);
   for (const e of junctions) {
     const h = hedgeInfo(e), x = (h.i - K) * L + 2.5, z = (h.j - K) * L + 2.5;
-    if (isHouse.has(h.i + ',' + h.j) || town.signs.some(s => s.x === x && s.z === z) || Math.max(Math.abs(x), Math.abs(z)) < 15) continue;
+    if (isHouse.has(h.i + ',' + h.j) || town.signs.some(s => s.x === x && s.z === z) || Math.max(Math.abs(x), Math.abs(z)) < 15 || town.grid[at(cell(x), cell(z))] & SOLID) continue;
     town.grid[at(cell(x), cell(z))] |= SOLID;
     town.signs.push({ id: town.signs.length, x, z, yaw: homeAngle(town, x, z) });
   }
@@ -505,7 +532,7 @@ function placeTraps(town, r, night) {
       }
     }
   }
-  const away = [...town.dirt].map(hedgeInfo).filter(h => Math.hypot(h.cx, h.cz) > 34);
+  const away = [...town.dirt].map(hedgeInfo).filter(h => Math.hypot(h.cx, h.cz) > 34 && !town.places.some(p => Math.abs(p.x - h.cx) < 9 && Math.abs(p.z - h.cz) < 9));
   for (const h of r.shuffle(away).slice(0, CONFIG.traps.pathTraps(night)))
     add({ kind: r.chance(0.5) ? 'snare' : 'bog', x: h.cx + r.range(-1, 1), z: h.cz + r.range(-1, 1) });
 }

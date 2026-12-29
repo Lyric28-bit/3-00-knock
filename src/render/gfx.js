@@ -20,9 +20,10 @@ export const U = {
   uTorchP: { value: v3() }, uTorchD: { value: v3(0, 0, -1) }, uTorchC: { value: v3() },   // your own torch
   uBeaconD: { value: v3(0, 0, -1) }, uBeaconC: { value: v3() },
   uBox0: { value: v3(1e5, 1e5, 1e5) }, uBox1: { value: v3(1e5, 1e5, 1e5) },    // the building the camera is in
-  uGlow: { value: Array.from({ length: 14 }, () => new THREE.Color(0, 0, 0)) }
+  uGlow: { value: Array.from({ length: 28 }, () => new THREE.Color(0, 0, 0)) }
 };
-export const GLOW = { window: 1, underdoor: 2, underdoorAll: 3, fire: 4, bulb: 5, lamp: 6, cabinWin: 7, beacon: 8, fake: 9, torch: 10, flare: 11, redLamp: 12, porch: 13 };
+export const GLOW = { window: 1, underdoor: 2, underdoorAll: 3, fire: 4, bulb: 5, lamp: 6, cabinWin: 7, beacon: 8, fake: 9, torch: 10, flare: 11, redLamp: 12, porch: 13,
+  tube: 14, tubeRed: 15, glass: 16, blink: 17, drowned: 18, eye: 19, lantern: 20, candle: 21, booth: 22, dome: 23, flood: 24, park: 25, telly: 26, fridge: 27 };
 
 const FOG = `
 uniform vec2 uFog; uniform vec3 uFogCol, uTorchP, uTorchD, uTorchC, uBeaconD, uBeaconC, uBox0, uBox1;
@@ -97,7 +98,7 @@ export function worldMaterial(kind = 'solid', opts = {}) {
         #include <project_vertex>`);
     s.fragmentShader = s.fragmentShader.replace('void main() {', `
       precision highp sampler2DArray;
-      uniform sampler2DArray uTex; uniform float uTime, uFlat; uniform vec3 uGlow[14];
+      uniform sampler2DArray uTex; uniform float uTime, uFlat; uniform vec3 uGlow[28];
       varying vec4 vM; varying vec3 vW; varying vec2 vT;
       ${FOG}${LIGHTING}
       ${kind === 'ground' ? 'uniform sampler2D uMask; uniform float uHalf;' : ''}
@@ -367,10 +368,10 @@ export class Lamps {
   }
 }
 
-export const kit = { solid: null, cut: null, decal: null, tall: null, hands: null, depth: null };
+export const kit = { solid: null, cut: null, decal: null, tall: null, hands: null, depth: null, far: null };
 export function startKit(renderer) {
   U.uTex.value = makeTextures(renderer);
-  kit.solid = worldMaterial('solid'); kit.cut = worldMaterial('cut'); kit.decal = worldMaterial('cut', { offset: true }); kit.tall = worldMaterial('solid', { fogCap: 0.6 });
+  kit.solid = worldMaterial('solid'); kit.cut = worldMaterial('cut'); kit.decal = worldMaterial('cut', { offset: true }); kit.tall = worldMaterial('solid', { fogCap: 0.6 }); kit.far = worldMaterial('solid', { fogCap: 0.94 });
   kit.depth = cutDepth();
   return kit;
 }

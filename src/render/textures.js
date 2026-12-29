@@ -6,11 +6,13 @@ import { rng } from '../rng.js';
 
 const S = 256;
 export const LAYERS = ['plain', 'clap', 'floor', 'paper', 'plaster', 'shingle', 'bark', 'brick', 'grass', 'dirt', 'leaf', 'twig',
-  'blade', 'cloth', 'rust', 'text', 'text2', 'litter', 'pine', 'skin', 'scratch', 'stone', 'wood', 'picture', 'books', 'wool', 'lace'];
+  'blade', 'cloth', 'rust', 'text', 'text2', 'litter', 'pine', 'skin', 'scratch', 'stone', 'wood', 'picture', 'books', 'wool', 'lace',
+  'sign1', 'sign2', 'sign3', 'dial', 'crayon', 'tally', 'faces', 'char', 'flag'];
 export const LAYER = Object.fromEntries(LAYERS.map((k, i) => [k, i]));
 // How many metres one sheet covers.
 export const SIZE = { plain: 2, clap: 1.5, floor: 1.6, paper: 1.3, plaster: 2.6, shingle: 1.6, bark: 1.2, brick: 1.1, grass: 3, dirt: 3, leaf: 1, twig: 1,
-  blade: 1, cloth: 0.8, rust: 1.2, text: 1, text2: 1, litter: 1, pine: 1, skin: 1.1, scratch: 1, stone: 1.6, wood: 1.1, picture: 1, books: 1, wool: 0.7, lace: 1 };
+  blade: 1, cloth: 0.8, rust: 1.2, text: 1, text2: 1, litter: 1, pine: 1, skin: 1.1, scratch: 1, stone: 1.6, wood: 1.1, picture: 1, books: 1, wool: 0.7, lace: 1,
+  sign1: 1, sign2: 1, sign3: 1, dial: 1, crayon: 1, tally: 1, faces: 1, char: 1.2, flag: 1 };
 
 // Words on the text sheets: x, y, w, h in the sheet, 0-1, y down.
 export const WORDS = {};
@@ -181,11 +183,11 @@ export function makeTextures(renderer) {
   }, { under: null, wrap: false, rough: 0.36 });
   paint('lace', (g) => { g.strokeStyle = '#a09a90'; g.lineWidth = 3; for (let i = 0; i < 16; i++) { g.beginPath(); g.moveTo(i * 16 + 8, 0); g.lineTo(i * 16 + 8, S); g.moveTo(0, i * 16 + 8); g.lineTo(S, i * 16 + 8); g.stroke(); } }, { under: null });
 
-  const words = (layer, rows, rough) => paint(layer, g => {
+  const words = (layer, rows, rough, face = '900 $px "Arial Narrow", Impact, Arial, sans-serif') => paint(layer, g => {
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const rh = S / rows.length;
     rows.forEach((row, j) => row.forEach((w, i) => {
-      const cw = S / row.length; g.font = `900 ${rh * 0.92}px "Arial Narrow", Impact, Arial, sans-serif`;
+      const cw = S / row.length; g.font = face.replace('$', rh * 0.92);
       const m = g.measureText(w).width, sx = Math.min(1, (cw * 0.92) / m);
       g.setTransform(sx, 0, 0, 1, (i + 0.5) * cw, (j + 0.54) * rh); g.fillText(w, 0, 0);
       WORDS[w] = { layer, x: i / row.length, y: j / rows.length, w: 1 / row.length, h: 1 / rows.length };
@@ -205,6 +207,43 @@ export function makeTextures(renderer) {
     for (let j = 0; j < 2; j++) for (let x = 2; x < 250;) { const w = 9 + r() * 16, h = 84 + r() * 34, lean = r() < 0.1; const c = r.pick(['#6d3a30', '#4d5a3e', '#6b5a35', '#3c4858', '#5b4a3c', '#7d7460']);
       g.fillStyle = c; g.fillRect(x, j * 128 + 126 - h, lean ? w * 1.4 : w - 1.5, h); g.fillStyle = 'rgba(210,180,100,.5)'; g.fillRect(x + 2, j * 128 + 126 - h + 12, w - 5, 3); g.fillRect(x + 2, j * 128 + 110, w - 5, 2); x += lean ? w * 1.4 : w; }
   }, { wrap: false });
+
+  // --- signs, and what is left in the houses ---
+  words('sign1', [['THE BIG CHOOK'], ['GIFT SHOP SHUT'], ['BACK IN 5 MINUTES'], ['NO SWIMMING'], ['PLOTS AVAILABLE'], ['SERVICE 3:00'], ['BRING A TORCH'], ['STILL FOR SALE']], 0.2);
+  words('sign2', [['UNLEADED', '3.00'], ['DIESEL', '30.0'], ['OPEN HOME', 'FOR SALE'], ['RESERVED', 'TOLD YOU'], ['BACK SOON', 'OPENED IT'], ['TOWN 0', 'LAST PETROL']], 0.2);
+  words('sign3', [['HAPPY BIRTHDAY'], ['NO GNOMES'], ['PLEASE DO NOT WATER'], ['DO NOT KNOCK'], ['UNDER 12s ONLY'], ['QUIET PLEASE'], ['WIPE YOUR FEET'], ['WE ARE NOT HOME']], 0.16, '700 $px "Segoe Print", "Comic Sans MS", "Bradley Hand ITC", cursive');
+  paint('dial', g => {                    // stopped at three
+    g.fillStyle = '#b9b09a'; g.beginPath(); g.arc(128, 128, 122, 0, 7); g.fill(); g.strokeStyle = '#3a2c1c'; g.lineWidth = 11; g.beginPath(); g.arc(128, 128, 117, 0, 7); g.stroke();
+    g.fillStyle = '#1b1612'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 32px Georgia, serif';
+    ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((n, i) => { const a = i / 12 * 6.2832; const T = g.getTransform(); g.translate(128 + Math.sin(a) * 88, 128 - Math.cos(a) * 88); g.rotate(a); g.scale(0.8, 1); g.fillText(n, 0, 0); g.setTransform(T); });
+    g.strokeStyle = '#100c08'; g.lineCap = 'round'; g.lineWidth = 8; g.beginPath(); g.moveTo(128, 144); g.lineTo(128, 52); g.stroke(); g.lineWidth = 11; g.beginPath(); g.moveTo(114, 128); g.lineTo(184, 128); g.stroke(); g.beginPath(); g.arc(128, 128, 10, 0, 7); g.fill();
+  }, { under: null, wrap: false });
+  paint('crayon', (g, r) => {             // four drawings by somebody small
+    g.fillStyle = '#a8a190'; g.fillRect(0, 0, S, S); g.lineCap = 'round'; g.lineJoin = 'round';
+    const line = (c, w, pts) => { g.strokeStyle = c; for (let k = 0; k < 2; k++) { g.lineWidth = w; g.beginPath(); pts.forEach(([x, y], i) => { const a = x + (r() - 0.5) * 3, b = y + (r() - 0.5) * 3; i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.stroke(); } };
+    const scrawl = (c, x, y, w, h, n) => { const p = []; for (let i = 0; i < n; i++) p.push([x + (i & 1 ? w : 0) + (r() - 0.5) * 5, y + h * i / n]); line(c, 3, p); };
+    const man = (x, y, h, c, face) => { line(c, 3, [[x, y - h * 0.62], [x, y - h * 0.3]]); line(c, 3, [[x, y - h * 0.3], [x - h * 0.12, y]]); line(c, 3, [[x, y - h * 0.3], [x + h * 0.12, y]]); line(c, 3, [[x - h * 0.17, y - h * 0.42], [x, y - h * 0.55], [x + h * 0.17, y - h * 0.42]]); g.strokeStyle = c; g.lineWidth = 3; g.beginPath(); g.arc(x, y - h * 0.75, h * 0.13, 0, 7); g.stroke(); if (face) { g.fillStyle = c; g.fillRect(x - 4, y - h * 0.78, 2.5, 2.5); g.fillRect(x + 2, y - h * 0.78, 2.5, 2.5); } };
+    for (const [ox, oy] of [[0, 0], [128, 0], [0, 128], [128, 128]]) { g.strokeStyle = 'rgba(40,30,20,.5)'; g.lineWidth = 2; g.strokeRect(ox + 1, oy + 1, 126, 126); scrawl('#5a6b34', ox + 8, oy + 108, 112, 14, 12); }
+    line('#7a3322', 3, [[24, 108], [24, 70], [44, 50], [64, 70], [64, 108], [24, 108]]); line('#c08a2a', 4, [[40, 108], [40, 88], [50, 88], [50, 108]]); man(100, 110, 88, '#15120f', false);                 // the cabin, and the one outside it
+    man(154, 110, 46, '#8a2d22', true); man(180, 110, 58, '#2d4a7a', true); man(204, 110, 40, '#3f6b38', true); man(236, 110, 60, '#15120f', false);                                                       // the family, and one more
+    scrawl('#15120f', 14, 146, 100, 74, 60); g.fillStyle = '#c9b25a'; g.fillRect(50, 176, 7, 9); g.fillRect(70, 176, 7, 9);                                                                                  // just dark, with eyes
+    g.fillStyle = '#d9d2c0'; line('#b8392b', 4, [[166, 176], [172, 160], [178, 176], [184, 158], [190, 176]]); line('#c9c2ac', 5, [[158, 232], [160, 196], [174, 180], [196, 186], [214, 214], [200, 234], [158, 232]]); line('#c08a2a', 4, [[158, 194], [142, 200], [158, 206]]);   // the chook
+  }, { under: null, wrap: false });
+  paint('tally', (g, r) => {              // days, or something like days
+    g.lineCap = 'round'; for (let j = 0; j < 7; j++) for (let i = 0; i < 6; i++) { const x = 8 + i * 42 + r() * 5, y = 6 + j * 36 + r() * 5; for (let k = 0; k < 5; k++) { const c = 170 + r() * 60; g.strokeStyle = `rgb(${c},${c * 0.95},${c * 0.85})`; g.lineWidth = 1.8 + r() * 1.6; g.beginPath(); if (k < 4) { g.moveTo(x + k * 7 + r() * 2, y + r() * 4); g.lineTo(x + k * 7 + r() * 3 - 1, y + 24 + r() * 4); } else { g.moveTo(x - 4, y + 21 + r() * 4); g.lineTo(x + 28, y + 4 + r() * 4); } g.stroke(); } }
+  }, { under: null, wrap: false, rough: 0.3 });
+  paint('faces', (g, r) => {              // four photographs. Somebody has been at the last one.
+    const skin = ['#a39a88', '#968c7a', '#aaa08d', '#9a907e']; [[0, 0], [128, 0], [0, 128], [128, 128]].forEach(([x, y], i) => {
+      const b = g.createLinearGradient(x, y, x, y + 128); b.addColorStop(0, '#5c5344'); b.addColorStop(1, '#2e281f'); g.fillStyle = b; g.fillRect(x, y, 128, 128);
+      g.fillStyle = ['#24211d', '#3a332a', '#1f1d1a', '#2b2722'][i]; g.beginPath(); g.ellipse(x + 64, y + 128, 46 - i * 3, 42, 0, 0, 7); g.fill(); g.fillStyle = skin[i]; g.fillRect(x + 56, y + 78, 16, 18); g.beginPath(); g.ellipse(x + 64, y + 58, 20, 26, 0, 0, 7); g.fill();
+      g.fillStyle = '#1c1814'; g.beginPath(); if (i & 1) g.ellipse(x + 64, y + 42, 26, 20, 0, 3.14, 6.3); else g.ellipse(x + 64, y + 40, 21, 14, 0, 3.14, 6.3); g.fill(); g.fillRect(x + 54, y + 55, 6, 4); g.fillRect(x + 68, y + 55, 6, 4); g.fillRect(x + 57, y + 72, 14, 2);
+      if (i === 3) { g.strokeStyle = '#8a8474'; for (let k = 0; k < 34; k++) { g.lineWidth = 1 + r() * 2.5; g.beginPath(); g.moveTo(x + 36 + r() * 30, y + 26 + r() * 60); g.lineTo(x + 60 + r() * 34, y + 26 + r() * 60); g.stroke(); } }
+      g.strokeStyle = '#1a150f'; g.lineWidth = 5; g.strokeRect(x + 2, y + 2, 124, 124);
+    });
+  }, { under: null, wrap: false });
+  // Burnt boards: long splits down the grain, short cracks across it that never line up, ash in the hollows.
+  put('char', (u, v) => { const n = 6, x = u * n + 0.35 * fbm(u, v, 3, 5) - 0.17, i = ((Math.floor(x) % n) + n) % n, a = x - Math.floor(x), m = 5 + (i * 3) % 4, y = v * m + i * 0.37 + 0.55 * fbm(u, v, 9, 4), b = y - Math.floor(y), e = Math.min(a, 1 - a), f = Math.min(b, 1 - b), split = Math.min(1, 0.25 + e * 9), crack = Math.min(1, 0.45 + f * 7 + 0.5 * fbm(u, v, 12, 12)); return split * crack * (0.5 + 0.5 * fbm(u, v, 26, 6, 3)) * (0.55 + 0.9 * fbm(u, v, 3, 3)); });
+  paint('flag', g => { g.fillStyle = '#8a8a8a'; g.fillRect(0, 3, S, 5); ['#b9b9b9', '#969696', '#c8c8c8', '#a4a4a4'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.moveTo(i * 64 + 4, 6); g.lineTo(i * 64 + 60, 6); g.lineTo(i * 64 + 32, 120); g.fill(); }); }, { under: null });
 
   const tex = new THREE.DataArrayTexture(data, S, S, LAYERS.length);
   tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

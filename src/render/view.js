@@ -109,7 +109,7 @@ export class View {
     this.lights = Math.max(0, this.lights - dt); const L = this.lights > 0 ? (this.lights > 2.42 || (this.lights < 0.35 && Math.sin(this.lights * 70) > 0) ? 0.25 : 1) : 0; G[GLOW.window].setRGB(2.6 * L, 1.7 * L, 0.72 * L);
     this.lamps.start(); this.puffs.start();
     // The town, the cabin and what lies about
-    this.world.hideSigns = !!this.hideTrapSigns; this.world.frame(dt, P, vis, q);
+    this.world.hideSigns = !!this.hideTrapSigns; this.world.frame(dt, P, vis, q); this.world.light(dt, this.lamps, this.puffs, P, vis, day);
     const cd = Math.hypot(P.x, P.z); this.cabin.root.visible = !under && cd < vis + 19; if (this.cabin.root.visible) { this.cabin.update(dt, cab, q, near); this.cabin.light(dt, this.lamps, this.puffs, cab, near); }
     if (L) for (const w of this.town.windows) { const d = Math.hypot(w.x - P.x, w.z - P.z); if (d < 75) { const k = Math.min(1, vis * 0.85 / d), e = 0.5 * (d < vis ? 1 : 0.5); this.puffs.glow(P.x + (w.x - P.x) * k, P.y + (1.5 - P.y) * k, P.z + (w.z - P.z) * k, 1.3 * Math.max(k, 0.35), 0.34 * e, 0.22 * e, 0.09 * e); } }
     if (this.lights && house) this.lamps.add(house.cx, 2.2, house.cz, 12, 2 * L, 1.4 * L, 0.7 * L);

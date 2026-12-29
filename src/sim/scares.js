@@ -63,7 +63,7 @@ export const scareRules = {
       case 'fakeCabin': {
         if (this.fake || indoors || dist(p.x, p.z, 0, 0) < 40) return false;
         const a = yawTo(0, 0, p.x, p.z) + this.r.range(-0.9, 0.9), w = forward(a), x = Math.round(p.x + w.x * 55), z = Math.round(p.z + w.z * 55);
-        if (Math.abs(x) > HALF - 12 || Math.abs(z) > HALF - 12 || this.town.houses.some(h => dist(h.cx, h.cz, x, z) < 14)) return false;
+        if (Math.abs(x) > HALF - 12 || Math.abs(z) > HALF - 12 || this.town.houses.some(h => dist(h.cx, h.cz, x, z) < 14) || (this.town.places || []).some(q => dist(q.x ?? q.cx, q.z ?? q.cz, x, z) < 22)) return false;
         this.fake = { x, z, t: 75 }; this.all({ t: 'event', e: 'scare', s: 'fakeCabin', x, z, on: 1 }); return;
       }
       case 'figure': if (indoors) return false; this.priv(p, 'scare', { s: 'figure', d: Math.min(16, visibility(this.hour) * 0.8) }); return;

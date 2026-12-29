@@ -3,6 +3,7 @@
 import { CONFIG } from './config.js';
 import { clamp, lerp, dist, angleDiff } from './rng.js';
 import { buildTown, setDoor, setBarricade, collide, wallsBetween, inCabin, inPanic, houseAt, forward, yawTo, STATIONS, LEVERS, SPOTS, DOOR_OUT, CAMERAS } from './sim/town.js';
+import { murmurs, inPond } from './sim/places.js';
 import { applyShift } from './sim/paths.js';
 import { settings } from './settings.js';
 import { log } from './report.js';
@@ -226,7 +227,7 @@ export class Client {
       if (this.still === 0 && since < 600) this.echoed = false;
     }
   }
-  footstep(x, z, l, gain, bog) { const wood = l < 0 || inCabin(x, z) || houseAt(this.town, x, z); this.sound.play(bog ? 'stepmud' : wood ? 'stepwood' : 'step', { x, z, l, gain }); }
+  footstep(x, z, l, gain, bog) { const wood = l < 0 || inCabin(x, z) || houseAt(this.town, x, z); this.sound.play(bog || (l === 0 && inPond(this.town, x, z)) ? 'stepmud' : wood ? 'stepwood' : 'step', { x, z, l, gain }); }
 
   look(dx, dy) { const me = this.me, k = 0.0022 * settings.mouse; me.yaw -= dx * k * (this.w?.me?.sn ? -1 : 1); me.pitch = clamp(me.pitch - dy * k * (this.w?.me?.sn ? -1 : 1), -1.5, 1.5); }
 
@@ -370,6 +371,8 @@ export class Client {
       this.loop('gen', c.lit && !this.day ? 'generator' : null, STATIONS.generator); this.loop('fence', c.on.fence ? 'fence' : null, { x: 12, z: 0 });
     } else for (const k of ['phone', 'gen', 'fence']) this.loop(k, null);
     if (!this.day && this.town.traps.some(t => t.kind === 'music')) for (const t of this.town.traps) if (t.kind === 'music' && !this.perks.includes('quickHands')) this.loop('t' + t.id, !t.done && (this.things.get('t' + t.id)?.f ?? 0) === 0 && dist(t.x, t.z, me.x, me.z) < 12 ? 'tick' : null, t);
+    // The places people steer by, each on its own clock (src/sim/places.js), the same one the drawing swings by.
+    for (const e of murmurs(this.town, this.day ? 1e9 : me.x, me.z, me.l)) if (e.loop) this.loop(e.id, e.near ? e.loop : null, e); else this.sound.play(e.kind, e);
     const L = s.mon.filter(m => m.k === 'L').map(m => dist(m.x, m.z, me.x, me.z)).sort((a, b) => a - b)[0] ?? 99;
     this.sound.ambient({ hour: w.h, day: this.day, inside: me.l < 0 ? 1 : this.inside || houseAt(this.town, me.x, me.z) ? 1 : 0, fuel: c?.tank ?? 1, ghost: me.dead && !this.wearing, steam: c?.steam || 0, heart: w.me?.gut ? 1 : L < 9 ? 0.7 : c?.bulb != null && this.inside ? 0.6 * (1 - c.bulb) : 0, breath: clamp(1 - me.wind / CONFIG.player.sprintSeconds, 0, 1), tension: clamp((w.h - 1) / 2, 0, 1) });
   }
