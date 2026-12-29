@@ -90,6 +90,7 @@ function fromPlayer(id, m) { if (!m || !game) return; if (m.t === 'move') game.m
 function deliver() { for (const { to, msg } of game.drain()) if (to === client.id) client.receive(msg); else net?.send(to, msg); }
 
 async function host(week = null) {
+  if (!settings.name?.trim()) return menu('Type your name first, so they know whose voice it is.');
   ui.busy('Opening a cabin.'); loaded = week;
   net = newNet();
   try { code = await net.host(); } catch (e) { log('host ' + (e.code || e.message)); net.close(); net = null; return menu('Could not reach the server that connects players. Check your internet and try again.'); }
@@ -106,6 +107,7 @@ async function host(week = null) {
 function solo() { loaded = null; code = ''; net = null; startGame('me', true); client.act({ a: 'start' }); }
 
 async function join(text) {
+  if (!settings.name?.trim()) { if (text?.trim().length === 6) room = text.trim().toUpperCase(); return menu('Type your name first, so they know whose voice it is.'); }
   const c = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (c.length !== 6) return menu('A cabin code has six letters and numbers.');
   ui.busy('Walking up to cabin ' + c + '.');
