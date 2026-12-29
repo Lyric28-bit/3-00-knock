@@ -8,8 +8,8 @@ import { chairGeo } from './furniture.js';
 import { itemMesh, itemGeo, isSmall } from './items.js';
 import { hood } from './people.js';
 import { MapTable, Monitor } from './screens.js';
-import { Whiteboard, Laptop, painted, brush, arrow, note } from './written.js';
-import { BOARD, LAPTOP, TABLE, GLASSES } from '../signs.js';
+import { Whiteboard, HowBoards, Laptop, painted, brush, arrow, note } from './written.js';
+import { BOARD, OVER, FIXES, LAPTOP, TABLE, GLASSES } from '../signs.js';
 
 const TOP = 2.6, WOOD = 0x4d3a28, WOOD2 = 0x35271b, WALL = 0x5a4632, MAPW = 0x4b5146, PLANT = 0x57544c, TRIM = 0x3a2c1f, SHINGLE = 1.6;
 export const ROOMS = { main: [-6.96, -0.1, 0.02, 6.96, 2.62, 6.0], map: [-6.96, -0.1, -5.96, -0.02, 2.62, 0.0], plant: [0.02, -0.1, -5.96, 6.96, 2.62, 0.0], porch: [-6, -0.2, 6.0, 5, 3.0, 15] };
@@ -21,7 +21,7 @@ const hoop = (x, y, z, r, n) => Array.from({ length: n + 1 }, (_, i) => [x + Mat
 const SIDE = [[0.95, 0, 0.1], [1.6, 0.05, -0.1], [-0.95, 0.1, 0.15], [1.0, -0.75, 0.3], [0.1, -0.95, 0], [1.75, -0.7, -0.3]];
 
 export class Cabin {
-  constructor() { this.root = new THREE.Group(); this.t = 0; this.own = []; this.flame = 1; this.map = new MapTable(); this.monitor = new Monitor(); this.board = new Whiteboard(); this.laptop = new Laptop(); this.signs = this.paintSigns(); this.chairAt = 0; this.bulbLevel = 0.55; }
+  constructor() { this.root = new THREE.Group(); this.t = 0; this.own = []; this.flame = 1; this.map = new MapTable(); this.monitor = new Monitor(); this.board = new Whiteboard(); this.how = new HowBoards(); this.laptop = new Laptop(); this.signs = this.paintSigns(); this.chairAt = 0; this.bulbLevel = 0.55; }
   mesh(g, mat, parent = this.root, o) { const m = meshOf(g, mat, o); this.own.push(m.geometry); parent.add(m); return m; }
   build(town, up = {}) {
     for (const g of this.own) g.dispose(); this.own = []; this.root.clear(); this.steel = !!up.steelDoor;
@@ -30,7 +30,7 @@ export class Cabin {
     this.solid = this.mesh(g, kit.solid); this.paint = this.mesh(t, kit.decal, this.root, { cast: false });
     this.moving(S, up);
     this.map.mesh.position.set(-6.835, 1.4, -3); this.map.mesh.rotation.y = Math.PI / 2; this.root.add(this.map.mesh); this.map.setTown(town);
-    this.monitor.mesh.position.set(-1.07, 1.19, -5.383); this.root.add(this.monitor.mesh); this.root.add(this.board.mesh, this.laptop.mesh, ...this.signs); this.bought(S, up);
+    this.monitor.mesh.position.set(-1.07, 1.19, -5.383); this.root.add(this.monitor.mesh); this.root.add(this.board.mesh, ...this.how.meshes, this.laptop.mesh, ...this.signs); this.bought(S, up);
   }
   shell(g, up) {
     const grime = (x, y) => (y < 0.3 ? 0.6 : y > 2.3 ? 0.62 : 1);
@@ -98,6 +98,8 @@ export class Cabin {
     g.at(CLOCK, 2.02, 0.1).mat('wood', WOOD2, { wet: 0.3 }).cyl(0, 0, 0.03, 0.26, 0.25, 0.07, 20, 'z'); g.mat('plain', 0xb9ae8f).cyl(0, 0, 0.068, 0.215, 0.215, 0.01, 20, 'z'); g.mat('plain', 0x191510); for (let i = 0; i < 12; i++) { const a = i * 0.5236; g.at(CLOCK + Math.sin(a) * 0.18, 2.02 + Math.cos(a) * 0.18, 0.176, 0, 0, -a).box(0, 0, 0, i % 3 ? 0.01 : 0.02, i % 3 ? 0.03 : 0.045, 0.004); } g.at(0, 0, 0);
   }
   mapRoom(g, t, S) {
+    // Frames for the two boards that say how it all works.
+    for (const [b, turn] of [[OVER, -Math.PI / 2], [FIXES, Math.PI]]) { g.at(b.x, b.y, b.z, turn).mat('plain', 0x6f7274, { wet: 0.7 }); for (const s of [-1, 1]) g.box(s * (b.w / 2 + 0.015), 0, -0.005, 0.04, b.h + 0.07, 0.04).box(0, s * (b.h / 2 + 0.015), -0.005, b.w, 0.04, 0.04); g.mat('plain', 0x55585a).box(0, 0, -0.03, b.w, b.h, 0.03).at(0, 0, 0); }
     const mid = LEVERS[2].z; g.at(-0.1, 0, mid, -Math.PI / 2).mat('rust', 0x4c534e, { wet: 0.35 }).box(0, 1.4, 0.03, 3.02, 0.86, 0.06); g.mat('rust', 0x353a37, { wet: 0.3 }).box(0, 1.84, 0.04, 3.08, 0.04, 0.09).box(0, 0.96, 0.04, 3.08, 0.04, 0.09); g.mat('plain', 0x0a0a0a); for (const l of LEVERS) g.box(l.z - mid, 1.33, 0.062, 0.06, 0.42, 0.006); g.mat('rust', 0x2c2c2c); for (const l of LEVERS) g.cyl(l.z - mid, 2.2, 0.03, 0.012, 0.012, 0.7, 5); g.at(0, 0, 0);
     for (const l of LEVERS) t.at(-0.166, 0, l.z, -Math.PI / 2).word(l.k.toUpperCase(), 0, 1.63, 0.15, 0xd6cda8, l.k === 'map' ? 0.85 : l.k === 'cameras' ? 0.98 : 1.14); t.at(0, 0, 0);
     g.mat('wood', WOOD).box(-1, 0.76, -5.5, 1.94, 0.05, 0.9); for (const a of [-1.9, -0.1]) g.box(a, 0.38, -5.5, 0.06, 0.76, 0.84); g.mat('wood', WOOD2).box(-1.68, 0.55, -5.5, 0.44, 0.38, 0.8); g.mat('rust', 0x4e4c43, { wet: 0.35 }).box(-1, 1.16, -5.66, 0.84, 0.7, 0.5).box(-1, 0.8, -5.6, 0.6, 0.06, 0.5); g.mat('plain', 0x1a1a18, { wet: 0.6 }).box(-1.07, 1.19, -5.4, 0.66, 0.54, 0.03); for (let i = 0; i < 4; i++) g.mat('plain', 0x8d8776, { wet: 0.7 }).cyl(-0.65, 1.38 - i * 0.12, -5.395, 0.022, 0.022, 0.03, 8, 'z'); g.mat('plain', 0x9a917a).at(-0.35, 0.79, -5.25, 0.3).box(0, 0, 0, 0.22, 0.006, 0.3).at(0, 0, 0); g.mat('plain', 0x6e3b2c, { wet: 0.5 }).tube([{ p: [-1.7, 0.785, -5.25], r: 0.035 }, { p: [-1.7, 0.88, -5.25], r: 0.042 }], 9);
@@ -208,7 +210,7 @@ export class Cabin {
     this.needle.rotation.z = lerp(1.2, -1.2, clamp(cab.tank ?? 1, 0, 1)); this.cans.forEach((m, i) => { m.visible = i < (cab.cans ?? 5); }); this.fill(s.crate || []);
     if (this.panic) { this.pan = lerp(this.pan || 0, cab.pan > 0 ? 1 : 0, Math.min(1, dt * 5)); this.panic.rotation.y = -(1 - this.pan) * 1.62; }
     if (this.dogs) { const b = cab.dog === 2, q = (t * 2.3) % 1, k = q < 0.25 ? Math.sin(q * 12.6) : 0; this.dogs[0].visible = !b; this.dogs[1].visible = b; this.dogs[0].scale.y = 1 + Math.sin(t * 1.4) * 0.012; this.dogs[1].position.set(-3.0, 0.03 + k * 0.05, 4.0); this.dogs[1].rotation.set(0.08 * k, Math.PI + 0.9, 0); }
-    const lit = cab.lit === 0 ? 0 : 1; this.map.update(dt, cab, near.inside); this.monitor.update(dt, cab, s.cam ?? 0); if (near.inside) { this.board.update(dt, s.board); this.laptop.update(dt, s.ledger, s.shopAt ?? -1, s.day, lit); }
+    const lit = cab.lit === 0 ? 0 : 1; this.map.update(dt, cab, near.inside); this.monitor.update(dt, cab, s.cam ?? 0); if (near.inside) { this.board.update(dt, s.board); this.how.update(cab.units); this.laptop.update(dt, s.ledger, s.shopAt ?? -1, s.day, lit); }
     this.playing = s.tape != null; if (this.playing) this.spools.forEach((m, i) => { m.rotation.y -= dt * (i ? 2.1 : 3.2); }); this.playKey.position.y = lerp(this.playKey.position.y, this.playing ? 0.836 : 0.848, Math.min(1, dt * 20)); this.taped = this.taped || this.playing;
     for (const m of this.byDay) m.visible = !!s.day; this.colour = s.ledger?.colour;
   }
@@ -243,6 +245,7 @@ export class Cabin {
       if (near.room === 'main') puffs.glow(-2, 2.02, 2.5, 0.42, 0.22 * R, 0.14 * R, 0.06 * R);
       const on = cab.on || {};
       lamps.add(-3.5, 2.2, -3, 7.5, 1.0 * gen, 0.72 * gen, 0.4 * gen, { box: ROOMS.map, wrap: 0.35 }); lamps.add(3.4, 2.2, -3.2, 7.5, 0.86 * gen, 0.76 * gen, 0.52 * gen, { box: ROOMS.plant, wrap: 0.35 });
+      if (near.room === 'map') { lamps.add(-1.25, 2.3, -3.8, 3.2, 0.9 * gen, 0.84 * gen, 0.68 * gen, { box: ROOMS.map, wrap: 0.6 }); lamps.add(-1.44, 2.2, -1.25, 2.8, 0.9 * gen, 0.84 * gen, 0.68 * gen, { box: ROOMS.map, wrap: 0.6 }); }
       if (on.map && lit) lamps.add(-6.3, 1.4, -3, 3.6, 0.32, 0.2, 0.07, { box: ROOMS.map }); if (on.cameras && lit) lamps.add(-1.07, 1.2, -5.0, 2.4, 0.2, 0.26, 0.22, { box: ROOMS.map });
       if (near.room === 'map') LEVERS.forEach(l => { if (on[l.k] && lit) { puffs.glow(-0.2, 1.555, l.z, 0.05, 1.3, 0.42, 0.06); puffs.glow(-0.2, 1.555, l.z, 0.17, 0.12, 0.035, 0.004); } });
       if (near.room === 'plant') { for (let i = 0; i < 4; i++) if (this.bw && this.bw[i]) { puffs.glow(0.2, SWITCH_Y + 0.26, SWITCH(i), 0.065, 1.6, 1.0, 0.24); puffs.glow(0.22, SWITCH_Y + 0.26, SWITCH(i), 0.2, 0.18, 0.1, 0.02); } if (this.tripped && t % 0.8 < 0.4) puffs.glow(0.2, 1.72, -4.44, 0.09, 1.2, 0.05, 0.02); }

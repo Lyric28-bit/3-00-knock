@@ -1,7 +1,9 @@
 // Everything written down in the cabin: the whiteboard, the order screen, and paint on wood.
 import * as THREE from 'three';
 import { COATS, UPGRADES } from '../tuning.js';
-import { BOARD, LAPTOP, SHOP, HAUL_TIME, shopLine, dollars } from '../signs.js';
+import { BOARD, LAPTOP, SHOP, HAUL_TIME, OVER, FIXES, SWITCHES, TROUBLE, shopLine, dollars } from '../signs.js';
+import { LEVERS } from '../sim/town.js';
+import { settings, keyName } from '../settings.js';
 import { rng, clamp } from '../rng.js';
 import { Geo, U, worldMaterial, meshOf } from './gfx.js';
 
@@ -76,6 +78,24 @@ export class Whiteboard {
     this.write(b.line, 74, 662, 92, BLACK, { fit: BW - 150 }); const all = b.crew.length; this.write('READY?', 74, 830, 118, RED, { fit: 400 });
     const x0 = 520, w = (BW - x0 - 50) / Math.max(2, all);
     b.crew.forEach((q, i) => { const x = x0 + i * w, y = 752, c = INK[q.n - 1]; this.line([[x, y], [x + 84, y - 4], [x + 88, y + 84], [x - 3, y + 88], [x, y - 5]], 9, BLACK); if (q.ready) this.line([[x + 12, y + 40], [x + 38, y + 78], [x + 116, y - 38]], 20, c); this.write(q.name.toUpperCase(), x + 114, 832, 96, c, { fit: w - 140 }); });
+  }
+}
+
+// --- how the cabin works, in the control room --------------------------------------
+// The same pen and the same person. Drawn again only when a key is changed or another switch can be on.
+export class HowBoards {
+  constructor() {
+    const make = (b, w, turn) => { const s = sheet(w, Math.round(w * b.h / b.w)), mesh = card(b.w, b.h, lit(s.t), 0.2); mesh.position.set(b.x, b.y, b.z); mesh.rotation.y = turn; return { s, mesh, w, h: s.c.height, write: Whiteboard.prototype.write, line: Whiteboard.prototype.line }; };
+    this.over = make(OVER, 2048, -Math.PI / 2); this.fixes = make(FIXES, 1536, Math.PI); this.meshes = [this.over.mesh, this.fixes.mesh]; this.key = ''; onFonts(() => { this.key = ''; });
+  }
+  update(units = 3) {
+    const key = { use: keyName(settings.keys.use), radio: keyName(settings.keys.radio) }, now = JSON.stringify([key, units]); if (now === this.key) return; this.key = now;
+    for (const b of [this.over, this.fixes]) { const g = b.s.g, r = rng(b.w); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = '#d4d5cd'; g.fillRect(0, 0, b.w, b.h); for (let i = 0; i < 22; i++) { g.strokeStyle = `rgba(90,95,110,${0.012 + r() * 0.03})`; g.lineWidth = 16 + r() * 40; g.lineCap = 'round'; const x = r() * b.w, y = r() * b.h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + r.range(-300, 300), y + r.range(-50, 50)); g.stroke(); } }
+    const a = this.over, words = SWITCHES(key), step = a.w / OVER.w; a.write(units >= LEVERS.length ? 'THEY CAN ALL BE ON.' : `ONLY ${units} CAN BE ON AT ONCE.`, 50, 108, 96, RED);
+    LEVERS.forEach((l, i) => { const x = (l.z - OVER.z + OVER.w / 2) * step, w = 0.6 * step; if (i) a.line([[x - w / 2, 152], [x - w / 2 + 3, 392]], 5, '#8d9095'); words[l.k].forEach((t, k) => { const g = a.s.g; g.font = `62px ${MARKER}`; const n = Math.min(w - 34, g.measureText(t).width); a.write(t, x - n / 2, 226 + k * 76, 62, BLACK, { fit: w - 34 }); }); a.line([[x, 330], [x + 1, 388]], 8, RED); a.line([[x - 17, 366], [x + 1, 392], [x + 18, 366]], 8, RED); });
+    const f = this.fixes; f.write('WHEN THINGS GO WRONG', 56, 122, 100, BLACK, { fit: f.w - 112 }); f.line([[56, 156], [700, 150], [f.w - 60, 158]], 7, BLACK);
+    const rows = TROUBLE(key), gap = (f.h - 190) / rows.length; rows.forEach(([t, d], i) => { const y = 258 + i * gap; f.write(t, 56, y, 76, RED, { fit: 500 }); f.write(d, 600, y, 72, BLACK, { fit: f.w - 650 }); });
+    a.s.t.needsUpdate = f.s.t.needsUpdate = true;
   }
 }
 const INK = ['#9a7400', '#a02a1c', '#1f6a3a', '#1f4f86'];      // the coats, as marker pens

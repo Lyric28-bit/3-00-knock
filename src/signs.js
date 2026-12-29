@@ -4,6 +4,20 @@ import { UPGRADES, TUNE } from './tuning.js';
 
 // A flat thing facing +z, leaning back by `tilt`. x, y, z is its middle.
 export const BOARD = { x: -1.05, y: 1.6, z: 0.135, w: 3.4, h: 1.5, tilt: 0 };
+// The control room: what each switch does, over the switches, and what to do when something goes wrong, beside them.
+export const OVER = { x: -0.185, y: 2.2, z: -3.8, w: 3.06, h: 0.62 };
+export const FIXES = { x: -1.44, y: 1.52, z: -0.16, w: 2.3, h: 1.5 };
+export const SWITCHES = key => ({ beacon: ['A LIGHT TO', 'WALK HOME BY'], radio: [`HOLD ${key.radio}`, 'TO TALK'], map: ['DOTS ARE', 'PEOPLE. MOSTLY.'], cameras: ['LOOK OUTSIDE', 'ON THE TV'], fence: ['SLOWS THEM', 'ZAPS US TOO'] });
+export const TROUBLE = key => [
+  ['KNOCKING', 'DECIDE BEFORE THE BULB DIES'],
+  ['LIGHTS OUT', 'FUEL CAN, THEN GENERATOR'],
+  ['FUSE BOX', 'SWITCH UP IF ITS LIGHT IS ON'],
+  ['HISSING PIPE', 'TURN THE VALVE'],
+  ['PHONE', 'JUST ANSWER IT'],
+  ['CHIMNEY NOISE', 'LOG ON THE FIRE'],
+  ['LOOSE BOARDS', `HOLD ${key.use} TO NAIL THEM`],
+  ['BANGING', `HOLD ${key.use} THERE TILL IT STOPS`]
+];
 export const LAPTOP = { x: -1.93, y: 1.085, z: 2.31, w: 0.6, h: 0.45, tilt: 0.3 };
 export const TABLE = { book: { x: -2.6, y: 0.85, z: 2.62 }, tape: { x: -1.3, y: 0.88, z: 2.6 } };
 export const GLASSES = TUNE.beaconColours.map((c, i) => ({ c, name: ['amber', 'red', 'green', 'blue', 'violet'][i], x: -6.03, y: 1.76, z: 0.95 + i * 0.275 }));
