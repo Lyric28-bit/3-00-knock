@@ -15,7 +15,7 @@ export class Client {
     Object.assign(this, { view, sound, voice, ui, send });
     this.keys = new Set(); this.snaps = []; this.things = new Map(); this.crew = []; this.lobby = null; this.w = null; this.town = null;
     this.me = { x: 0, y: 0, z: 4, l: 0, h: -1, yaw: 0, pitch: 0, vx: 0, vz: 0, q: 0, torch: false, crouch: false, eye: EYE, wind: CONFIG.player.sprintSeconds, dead: false, walked: 0, bob: 0 };
-    this.phase = 'lobby'; this.cam = 0; this.sendT = 0; this.shake = 0; this.target = null; this.steps = new Map(); this.loops = new Set(); this.trick = 'knock'; this.echo = 0; this.scareFigure = null; this.flick = 0;
+    this.phase = 'lobby'; this.cam = 0; this.sendT = 0; this.shake = 0; this.target = null; this.steps = new Map(); this.loops = new Set(); this.trick = 'knock'; this.echo = 0; this.scareFigure = null; this.jump = null; this.flick = 0;
     this.upgrades = {}; this.perks = []; this.flareHeld = null; this.camself = 0; this.ringing = null; this.number = 1;
   }
   get myN() { return this.crew.find(c => c.id === this.id)?.n || 1; }
@@ -43,7 +43,7 @@ export class Client {
   }
   onNight(m) {
     this.town = buildTown(m.seed, m.night, m.upgrades); this.night = m.night; this.upgrades = m.upgrades; this.day = m.phase !== 'night';
-    this.things.clear(); this.snaps = []; this.w = null; this.target = null; this.scareFigure = null; this.fake = null; this.ringing = null; this.echo = 0; this.me.torch = false; this.camself = 0;
+    this.things.clear(); this.snaps = []; this.w = null; this.target = null; this.scareFigure = null; this.jump = null; this.fake = null; this.ringing = null; this.echo = 0; this.me.torch = false; this.camself = 0;
     for (const id of this.loops) this.sound.loop(id, null, null); this.loops.clear();
     this.view.setTown(this.town, { upgrades: m.upgrades, names: Object.fromEntries(this.crew.map(c => [c.n, c.name])), day: this.day });
     if (!this.day) { this.me.dead = false; this.voice?.silence(false); if (!m.back) { this.ui.nightCard(m.night, m.keeper === this.myN ? 'You are keeping the cabin.' : this.nameOf(m.keeper) + ' is keeping the cabin.'); this.me.yaw = 0; this.me.pitch = 0; } }
@@ -78,7 +78,7 @@ export class Client {
       case 'hurt': this.view.scare('flash', { k: 'hurt' }); this.sound.play('hit', {}); this.shake = 1; break;
       case 'shock': this.view.scare('flash', { k: 'shock' }); this.shake = 0.8; break;
       case 'say': this.ui.say(m.m); break;
-      case 'face': this.view.scare('face', { n: m.n }); this.sound.play('scream', { gain: 0.9 }); break;
+      case 'face': this.hushT = performance.now() + 1000; this.view.scare('face', { n: m.n }); this.sound.play('scream', { gain: 0.9 }); break;
       case 'scare': this.onScare(m); break;
       case 'wear': this.wearing = !!m.on; this.ui.say(m.on ? 'You are in your own skin again. You cannot speak.' : 'It has you back.'); break;
       case 'grudge': { this.ui.grudge(m.add); break; }
@@ -98,6 +98,37 @@ export class Client {
       case 'scare': return this.onScare(m);
       case 'sunrise': return this.ui.sunrise(m.r, this);
       case 'paused': return this.ui.paused(m.on);
+    }
+  }
+  // One jump scare, waiting for its moment. `mon` is what is being drawn this frame.
+  tickJump(dt, mon) {
+    const J = this.jump, me = this.me; if (!J) return;
+    J.t += dt;
+    const end = () => { if (J.fig) this.view.scare('figure', { on: 0 }); this.jump = null; }, look = forward(me.yaw), sting = (g = 1) => { this.sound.play('sting', { gain: g }); this.shake = Math.max(this.shake, 0.55); };
+    if (me.dead || this.day || me.l !== 0) return end();
+    if (!J.on) {
+      if (J.t > J.wait) return end();
+      let go = false;
+      if (J.j === 'eye') go = this.peeping && this.inside;
+      else if (J.j === 'behind') { go = J.t > 1.5 && Math.abs(Math.atan2(Math.sin(me.yaw - J.yaw), Math.cos(me.yaw - J.yaw))) > 1.9 && !wallsBetween(this.town, me.x, me.z, me.x + look.x * 1.5, me.z + look.z * 1.5); if (!go && J.t % 6 < dt) J.yaw = me.yaw; }
+      else if (J.j === 'door') go = J.t > 0.22;
+      else go = me.torch && !houseAt(this.town, me.x, me.z) && !this.inside;
+      if (!go) return;
+      J.on = true; J.t = 0;
+      if (J.j === 'eye') { this.view.scare('face', { n: 0 }); this.sound.play('scream', { gain: 0.8 }); this.shake = 0.8; this.hushT = performance.now() + 1000; return end(); }
+      if (J.j === 'dash') { const s = Math.random() < 0.5 ? -1 : 1, d = 6.5; J.s = s; J.fx = look.x; J.fz = look.z; J.x = me.x + look.x * d + look.z * 9 * s; J.z = me.z + look.z * d - look.x * 9 * s; this.sound.play('screech', { x: J.x, z: J.z, l: 0, gain: 0.8 }); }
+      else {
+        if (J.j === 'behind') { J.x = me.x + look.x * 1.15; J.z = me.z + look.z * 1.15; }
+        else { const d = Math.max(0.1, dist(me.x, me.z, J.x, J.z)); J.x += (J.x - me.x) / d * 0.75; J.z += (J.z - me.z) / d * 0.75; }
+        J.fig = true; sting();
+      }
+    }
+    if (J.j === 'dash') {
+      const v = 15 * dt; J.x -= J.fz * v * J.s; J.z += J.fx * v * J.s; if (J.t > 0.35 && !J.hit) { J.hit = 1; sting(0.6); }
+      mon.push({ i: 'dash', k: 'L', x: J.x, z: J.z, y: Math.atan2(J.fz * J.s, -J.fx * J.s), a: 1 }); if (J.t > 1.25) end();
+    } else {
+      this.view.scare('figure', { on: 1, x: J.x, z: J.z, yaw: Math.atan2(J.x - me.x, J.z - me.z) });
+      if (J.t > 0.55) { this.flick = 0.9; this.sound.play('flicker', {}); end(); }
     }
   }
   bump(m, k) { const d = dist(this.me.x, this.me.z, m.x, m.z); this.shake = Math.max(this.shake, k * clamp(1 - d / 60, 0, 1)); }
@@ -124,6 +155,7 @@ export class Client {
       case 'lights': this.view.scare('lights', {}); this.sound.play('poweron', { far: true }); break;
       case 'moved': this.view.scare('moved', {}); this.sound.play('drag', { x: 2, z: 3, l: 0, gain: 0.5 }); break;
       case 'camself': this.camself = 6; break;
+      case 'jump': this.jump = { j: m.j, t: 0, wait: m.j === 'eye' ? 120 : 25, yaw: me.yaw, x: m.x, z: m.z }; break;
     }
   }
 
@@ -146,6 +178,7 @@ export class Client {
     }
     const wob = settings.shake, hv = w.me?.hv || 0, flick = this.flick > 0 && Math.sin(this.flick * 37) > 0.1;
     const rig = me.dead && !this.wearing ? me.y + 0.3 : me.l * 3 + (w.me?.sn ? 2 : me.eye) + Math.sin(me.bob * 2) * 0.035 * wob;
+    this.tickJump(dt, s.mon);
     const peep = this.peeping && this.inside;
     let cam = this.cam; if (this.camself > 0) cam = 5; else if (cam === 4 && this.cab?.ic) cam = -1;     // the door camera never works when you want it to
     this.view.frame(dt, {

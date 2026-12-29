@@ -6,7 +6,9 @@ export const TUNE = {
   flare: { burns: 260, hits: 3.2, throwMin: 3, throwMax: 17 },
   flareGun: { shots: 3, range: 40, aim: 0.14, fleeSeconds: 40 },
   signs: 16,
-  scare: { every: [45, 75], threatShare: 1 / 3, jumpsPerNight: 3 },
+  scare: { every: [45, 75], threatShare: 1 / 3, jumpsPerNight: 3, jumpEvery: [80, 170], doorJump: 0.16 },
+  // The Listener: how long it stands and listens before it comes, how close it sniffs, how often it only pretends to go.
+  hunt: { hark: [1.05, 0.55], sniffFor: 3.2, sniffAt: 2.8, lurkChance: 0.55, lurkFor: 14 },
   guestVoice: { every: [28, 55] },
   door: { closesAfter: 5 },
   // The decision at the door, from 1:00 on. See PROGRESS.md.

@@ -11,6 +11,7 @@ const INSIDE = ['moved', 'camself', 'upstairs'];
 export const scareRules = {
   resetScares() { this.fake = null; this.ringing = null; },
   tickScares(dt) {
+    for (const p of this.living) if (p.conn && p.l === 0) this.tickJump(p, dt);
     for (const p of this.living) {
       if (!p.conn || p.l !== 0) continue;
       const home = inCabin(p.x, p.z);
@@ -33,6 +34,20 @@ export const scareRules = {
       const p = this.living.find(p => p.l === 0 && dist(p.x, p.z, r.x, r.z) < 2.6);
       if (p || r.t <= 0) { this.event('scare', r.x, r.z, { s: 'phone', on: 0 }); if (p) this.playClip(p.n, r.x, r.z, ['normal', 'lost', 'radio'], { rough: 0.35, at: 'phone' }); this.ringing = null; }
     }
+  },
+  // The ones that make you shout. At most three a night each, well apart, never while something real has you.
+  // This end only decides that it may happen. The player's own computer picks the moment.
+  tickJump(p, dt) {
+    if (p.jumpNight !== this.night) { p.jumpNight = this.night; p.jumps = 0; p.jumpAt = this.r.range(...TUNE.scare.jumpEvery); p.jumped = []; }
+    if ((p.jumpAt -= dt) > 0) return;
+    const home = inCabin(p.x, p.z), kind = home ? (this.week.upgrades.peephole ? 'eye' : null) : houseAt(this.town, p.x, p.z) ? 'behind' : 'dash';
+    if (!kind || !this.jump(p, kind)) p.jumpAt = 8;
+  },
+  jump(p, j, more = {}) {
+    if (!p.conn || !p.alive || (p.jumps || 0) >= TUNE.scare.jumpsPerNight || p.jumped?.at(-1) === j) return false;
+    if (this.monsters.some(m => !m.hidden && m.mode !== 'wander' && dist(m.x, m.z, p.x, p.z) < 22)) return false;
+    p.jumps = (p.jumps || 0) + 1; p.jumpAt = this.r.range(...TUNE.scare.jumpEvery); (p.jumped ||= []).push(j);
+    this.priv(p, 'scare', { s: 'jump', j, ...more }); return true;
   },
   // The real thing, brought a little closer.
   threaten(p) {

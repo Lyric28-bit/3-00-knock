@@ -10,7 +10,7 @@ class Mover {
     if (this.last) { const d = Math.hypot(s.x - this.last[0], s.z - this.last[1]); if (d < 4 && dt > 0) { this.speed = lerp(this.speed, d / dt, Math.min(1, dt * 7)); this.walked = d; } else this.walked = 0; } else { this.speed = 0; this.walked = 0; }
     this.last = [s.x, s.z]; this.t += dt; this.root.position.set(s.x, s.l < 0 ? -3 : 0, s.z); this.root.rotation.y = s.y;
     for (const k in this.bone) { this.bone[k].rotation.set(0, 0, 0); this.bone[k].position.copy(this.bone[k].userData.home); }
-    this.act = this.act || [0, 0, 0, 0]; for (let i = 0; i < 4; i++) this.act[i] = lerp(this.act[i], (s.a || 0) === i ? 1 : 0, Math.min(1, dt * 6));
+    this.act = this.act || [0, 0, 0, 0, 0, 0]; for (let i = 0; i < 6; i++) this.act[i] = lerp(this.act[i], (s.a || 0) === i ? 1 : 0, Math.min(1, dt * 6));
   }
 }
 
@@ -49,7 +49,7 @@ function listener() {
 export class Listener extends Mover {
   constructor() { super(); const r = new Rig(LB, listener(), kit.solid); this.root = r.root; this.bone = r.bone; this.t = Math.random() * 9; this.phase = 0; this.tick = 0; this.tilt = [0, 0, 0]; this.root.scale.setScalar(1.12); }
   update(dt, s) {
-    this.start(s, dt); const b = this.bone, t = this.t, [idle, hunt, hit, flee] = this.act, fast = clamp(this.speed / 5, 0, 1), go = clamp(this.speed / 0.6, 0, 1);
+    this.start(s, dt); const b = this.bone, t = this.t, [idle, hunt, hit, flee, hark, sniff] = this.act, fast = clamp(this.speed / 5, 0, 1), go = clamp(this.speed / 0.6, 0, 1);
     this.phase += this.walked * lerp(4.4, 2.3, fast); const p = this.phase;
     // It listens in jerks: the head snaps to a new angle, then is perfectly still.
     this.tick -= dt; if (this.tick <= 0) { this.tick = 0.25 + Math.random() * (fast > 0.4 ? 0.5 : 1.6); this.tilt = [(Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 1.3, (Math.random() - 0.5) * 1.1]; this.snap = 1; }
@@ -62,6 +62,9 @@ export class Listener extends Mover {
     limb('upL', 'loL', 'haL', 0, 1); limb('upR', 'loR', 'haR', Math.PI, 1); limb('thL', 'shL', 'ftL', Math.PI + 0.4, 0.9); limb('thR', 'shR', 'ftR', 0.4, 0.9);
     if (hit > 0.02) { b.mid.rotation.x += 0.42 * hit; b.ribs.rotation.x += 0.5 * hit; b.neck.rotation.x -= 0.5 * hit; b.head.rotation.x -= 0.3 * hit; for (const [k, s] of [['L', -1], ['R', 1]]) { b['up' + k].rotation.x += 0.15 * hit; b['up' + k].rotation.z += s * 0.35 * hit; b['lo' + k].rotation.x += (0.75 + 0.12 * Math.sin(t * 17 + s)) * hit; b['ha' + k].rotation.x += 0.5 * hit; } }
     if (flee > 0.02) { b.head.rotation.x -= 0.6 * flee; b.pelvis.position.y -= 0.12 * flee; }
+    // Listening: everything stops, the head comes up and turns one ear. Sniffing: the neck stretches out to you and the jaw hangs.
+    if (hark > 0.02) { b.head.rotation.x = lerp(b.head.rotation.x, 0.35, hark); b.head.rotation.y = lerp(b.head.rotation.y, 0.5, hark); b.head.rotation.z = lerp(b.head.rotation.z, 0.75, hark); b.jaw.rotation.x = lerp(b.jaw.rotation.x, -0.02, hark); b.neck.rotation.x += 0.3 * hark; }
+    if (sniff > 0.02) { const h = Math.sin(t * 5.5) * 0.05; b.mid.rotation.x += 0.36 * sniff; b.ribs.rotation.x += 0.42 * sniff; b.neck.rotation.x += (-0.3 + h) * sniff; b.head.rotation.set(lerp(b.head.rotation.x, -0.42 + h, sniff), lerp(b.head.rotation.y, Math.sin(t * 1.3) * 0.18, sniff), lerp(b.head.rotation.z, Math.sin(t * 0.9) * 0.35, sniff)); b.jaw.rotation.x = lerp(b.jaw.rotation.x, -0.5 - h, sniff); }
     if (idle > 0.5 && go < 0.1) b.ribs.position.y += Math.sin(t * 1.7) * 0.012;
   }
 }

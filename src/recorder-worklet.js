@@ -126,6 +126,7 @@ class Recorder extends AudioWorkletProcessor {
       pcm,
       top: this.spot(0.8, this.first, last),
       spread: this.spot(0.9, this.first, last) - this.spot(0.1, this.first, last),
+      steady: this.spot(0.9, this.first, last) - this.spot(0.5, this.first, last),      // the louder half only, so a dropout doesn't pass for talking
       long: this.more || to - from > 90
     }, [pcm.buffer]);
   }

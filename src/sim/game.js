@@ -283,6 +283,7 @@ export class Game {
   openDoor(d, p, snd = 'door') {
     if (d.open) return;
     setDoor(this.town, d.id, true); this.touch(d);
+    if (p && d.house >= 0 && snd === 'door' && p.jumpAt < 110 && this.r.chance(TUNE.scare.doorJump)) this.jump(p, 'door', { x: d.x, z: d.z });
     const armed = this.town.traps.some(t => t.kind === 'slam' && t.door === d.id && !t.fired);
     this.sound(armed && snd === 'door' ? 'creak' : snd, d.x, d.z, snd === 'door' ? 8 : CONFIG.noise.kick, 0, p);
   }

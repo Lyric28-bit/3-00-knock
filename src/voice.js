@@ -95,11 +95,16 @@ export class Voice {
     this.source = this.ctx.createMediaStreamSource(stream);
     this.mic = new GainNode(this.ctx, { gain: this.micGain ?? 1 });
     const sent = this.ctx.createMediaStreamDestination();
-    this.source.connect(this.mic).connect(sent);
+    // Shut while push to talk is on and the key is up, and during a microphone test. Everything that listens
+    // to this player (friends, monsters, the recorder) is behind it. The test looks at the microphone in front of it.
+    this.gate = new GainNode(this.ctx, { gain: this._open() ? 1 : 0 });
+    this.probe = new AnalyserNode(this.ctx, { fftSize: 1024 });
+    this.mic.connect(this.probe).connect(this.sink);
+    this.source.connect(this.mic).connect(this.gate).connect(sent);
     this.stream = sent.stream;
     this.cut = new BiquadFilterNode(this.ctx, { type: 'highpass', frequency: 120 });
     this.meter = new AnalyserNode(this.ctx, { fftSize: 2048 });
-    this.mic.connect(this.cut).connect(this.meter).connect(this.sink);
+    this.gate.connect(this.cut).connect(this.meter).connect(this.sink);
     this._quietLevels();
     this._gate();
     await this._recorder();
@@ -112,14 +117,47 @@ export class Voice {
     for (const t of [...this.raw.getTracks(), ...this.stream.getTracks()]) t.stop();
     this.source.disconnect();
     this.mic.disconnect();
+    this.gate.disconnect();
+    this.probe.disconnect();
     this.cut.disconnect();
     this.meter.disconnect();
-    this.stream = this.raw = this.source = this.mic = this.meter = null;
+    this.stream = this.raw = this.source = this.mic = this.gate = this.probe = this.meter = null;
     this._recorder();
     this._quietLevels();
   }
 
   gain(v) { this.micGain = v; this.mic?.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
+  _open() { return !this.testing && (!this.ptt || !!this.held); }
+  _swing() { this.gate?.gain.setTargetAtTime(this._open() ? 1 : 0, this.ctx.currentTime + (this._open() || this.testing ? 0 : 0.2), 0.008); }      // the last word gets out after the key is up
+  pushToTalk(on) { this.ptt = !!on; this._swing(); }
+  hold(on) { if (this.held === !!on) return; this.held = !!on; this.gate?.gain.cancelScheduledValues(this.ctx.currentTime); this._swing(); }
+
+  // How loud the microphone is right now, 0 to 1, whoever may or may not be hearing it.
+  get heard() {
+    if (!this.probe || this.muted || this.silenced) return 0;
+    const b = this.probeBuf ||= new Float32Array(1024); this.probe.getFloatTimeDomainData(b);
+    let e = 0; for (const x of b) e += x * x;
+    return clamp((10 * Math.log10(e / b.length + 1e-10) + 65) / 50, 0, 1);
+  }
+  // Three seconds of you, played back to you and nobody else. Kept in memory, then thrown away.
+  async test(seconds = 3, on = () => {}) {
+    if (!this.mic || this.testing) return null;
+    this.testing = true; this._swing();
+    const tap = this.ctx.createMediaStreamDestination(), bits = []; let top = 0;
+    const look = setInterval(() => { top = Math.max(top, this.heard); }, 40);
+    try {
+      this.mic.connect(tap);
+      const r = new MediaRecorder(tap.stream), done = new Promise(ok => { r.onstop = ok; });
+      r.ondataavailable = e => bits.push(e.data);
+      r.start(); await new Promise(ok => setTimeout(ok, seconds * 1000)); r.stop(); await done;
+      if (top < 0.22) return { heard: false, top };
+      on('back');
+      const buffer = await this.ctx.decodeAudioData(await new Blob(bits, { type: r.mimeType }).arrayBuffer());
+      const s = new AudioBufferSourceNode(this.ctx, { buffer }); s.connect(this.out);
+      await new Promise(ok => { s.onended = ok; s.start(); setTimeout(ok, buffer.duration * 1000 + 500); });
+      return { heard: true, top };
+    } finally { clearInterval(look); try { this.mic?.disconnect(tap); } catch { /* stopped meanwhile */ } this.testing = false; this._swing(); }
+  }
   mute(on) { this.muted = !!on; this._gate(); }
 
   // Dead: a disabled track sends true silence, and there is no recorder at all.
@@ -150,25 +188,25 @@ export class Voice {
       if (!n) return;
       n.port.postMessage('stop');       // wipes its memory and ends it
       n.port.onmessage = null;
-      n.from.disconnect(n);
+      try { n.from.disconnect(n); } catch { /* the microphone went first */ }
       n.disconnect();
       return;
     }
-    if (this.node?.from === this.mic) return;
+    if (this.node?.from === this.gate) return;
     try {
       await (this.loaded ||= this.ctx.audioWorklet.addModule(new URL('./recorder-worklet.js', import.meta.url)));
     } catch {
       this.loaded = null;
       return this.log('the recorder did not load, so there will be no clips');
     }
-    if (!wanted() || this.node?.from === this.mic) return;
+    if (!wanted() || this.node?.from === this.gate) return;
     const n = this.node = new AudioWorkletNode(this.ctx, 'knock-recorder', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
-    n.from = this.mic;
+    n.from = this.gate;
     n.port.onmessage = e => {
       if (this.node !== n) return;
       if (e.data.start) n.tag = this._askTag(); else this._made(e.data, n.tag);
     };
-    this.mic.connect(n).connect(this.sink);
+    this.gate.connect(n).connect(this.sink);
   }
 
   // ---- how loud
@@ -211,9 +249,9 @@ export class Voice {
     try { const t = this.tag(); return t in KEEP ? t : 'normal'; } catch { return 'normal'; }
   }
 
-  _made({ pcm, top, spread, long }, early) {
+  _made({ pcm, top, spread, steady, long }, early) {
     const shouted = top > this.talk + 9;
-    if (!voiceLike({ pcm, spread, long: long && !shouted })) return;
+    if (!voiceLike({ pcm, spread, steady, long: long && !shouted })) return;
     // Asked when they started as well: people let go of the intercom before the clip is finished.
     let tag = this._askTag();
     if (early && KEEP[early] > KEEP[tag]) tag = early;

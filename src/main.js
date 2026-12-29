@@ -27,7 +27,7 @@ function boot() {
     let error = '';
     if (c !== 'nomic') {
       ui.busy('Your browser is asking for the microphone.');
-      voice = new Voice(audio, sound.out, log); voice.gain(settings.mic);
+      voice = new Voice(audio, sound.out, log); voice.gain(settings.mic); voice.pushToTalk(settings.ptt);
       try {
         await voice.start({ record: c === 'rec' });
         ui.calibrate('Say a sentence or two, the way you would talk to a friend.');
@@ -177,6 +177,11 @@ addEventListener('blur', () => { escHeld = false; if (client) { for (const n of 
 canvas.addEventListener('mousedown', e => { if (!client || !playing) return; if (document.pointerLockElement !== canvas) return lock(); if (e.button === 0) client.click(); });
 addEventListener('mousemove', e => { if (client && document.pointerLockElement === canvas) client.look(e.movementX, e.movementY); });
 addEventListener('resize', () => view.resize());
+// Push to talk works everywhere: in the lobby, with the book open, in the menu. The radio key counts as well.
+const talking = new Set(), talkKey = e => e.code === settings.keys.talk || e.code === settings.keys.radio;
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox' || !talkKey(e)) return; talking.add(e.code); voice?.hold(true); });
+addEventListener('keyup', e => { if (talking.delete(e.code) && !talking.size) voice?.hold(false); });
+addEventListener('blur', () => { talking.clear(); voice?.hold(false); });
 let lockedOnce = false, letGo = false;      // letGo: the dead free the mouse on purpose, to use their list
 document.addEventListener('pointerlockchange', () => {
   const on = document.pointerLockElement === canvas; if (on) { lockedOnce = true; return; }
@@ -190,7 +195,7 @@ function openMenu() {
   menuAt = performance.now();
   ui.menu({
     playing, muted, resume: () => { ui.panel('menu', null); lock(); }, leave: () => { ui.panel('menu', null); quit(); menu(); },
-    apply: () => { sound?.volume(settings.volume); voice?.gain(settings.mic); view.resize(); },
+    apply: () => { sound?.volume(settings.volume); voice?.gain(settings.mic); voice?.pushToTalk(settings.ptt); view.resize(); }, voice: choice === 'nomic' ? null : voice,
     mute: () => { muted = !muted; if (client) client.muted = muted; voice?.mute(muted); return muted; },
     stopRec: choice === 'rec' && voice ? () => { choice = 'norec'; voice.setRecord(false); client?.act({ a: 'rec', on: 0 }); } : null,
     report: () => report({ 'room size': client?.crew.length || 0, host: !!game, night: client?.lobby?.night ?? '-', phase: client?.phase ?? 'title', hour: client?.hour?.toFixed(2) ?? '-', fps: Math.round(fps), draws: view.stats?.calls, microphone: choice, clips: JSON.stringify(voice?.counts?.() || {}), connection: '\n' + (net?.state() || 'none') })

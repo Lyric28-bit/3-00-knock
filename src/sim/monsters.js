@@ -2,7 +2,7 @@
 import { CONFIG } from '../config.js';
 import { TUNE } from '../tuning.js';
 import { dist, clamp } from '../rng.js';
-import { findPath, cell, stepOpen, edgeKey, wallsBetween, yawTo, inCabin, houseAt, HALF } from './town.js';
+import { findPath, cell, stepOpen, edgeKey, wallsBetween, yawTo, inCabin, houseAt, forward, HALF } from './town.js';
 import { round } from './game.js';
 
 export const monsterRules = {
@@ -32,6 +32,8 @@ export const monsterRules = {
       // A closer, louder noise wins over the one it was already following.
       const pull = radius - d;
       if (m.mode === 'hunt' && m.heat > pull && m.t < 1.5) continue;
+      // It stops dead and listens before it comes. That silence is the only warning there is.
+      if (m.mode !== 'hunt') { const [slow, quick] = TUNE.hunt.hark; m.hark = m.mode === 'lurk' ? 0.15 : slow + (quick - slow) * clamp((this.night - 1) / 5, 0, 1); m.sniff = null; }
       m.mode = 'hunt'; m.to = { x, z }; m.heat = pull; m.t = 0;
     }
   },
@@ -80,7 +82,7 @@ export const monsterRules = {
   tickListener(m, dt) {
     const c = CONFIG.monsters.listener;
     m.clickT = (m.clickT || 0) - dt;
-    if (m.clickT <= 0) { m.clickT = this.r.range(1.2, 3.5) * (m.mode === 'hunt' ? 0.4 : 1); this.event('snd', m.x, m.z, { k: 'clicks', l: 0 }, 22); }
+    if (m.clickT <= 0 && !(m.hark > 0) && m.mode !== 'lurk' && !m.sniff) { m.clickT = this.r.range(1.2, 3.5) * (m.mode === 'hunt' ? 0.4 : 1); this.event('snd', m.x, m.z, { k: 'clicks', l: 0 }, 22); }
     // Touching somebody who has made a sound in the last moment. Silent and still is safe at any distance.
     if (m.cool <= 0 && m.mode !== 'flee') for (const p of this.living) {
       if (p.l !== 0 || p.quiet > 0.65 || dist(p.x, p.z, m.x, m.z) > c.attackRange + 0.3 || wallsBetween(this.town, p.x, p.z, m.x, m.z)) continue;
@@ -88,6 +90,11 @@ export const monsterRules = {
     }
     if (m.mode === 'flee') { m.a = 3; if (this.follow(m, m.to.x, m.to.z, c.speed * 1.2, dt) || m.t > TUNE.flareGun.fleeSeconds) { m.mode = 'wander'; m.to = null; } return; }
     if (m.mode === 'hunt') {
+      if (m.hark > 0) {
+        m.a = 4; m.t = 0; if (dist(m.x, m.z, m.to.x, m.to.z) > 0.5) m.yaw = yawTo(m.x, m.z, m.to.x, m.to.z);
+        if ((m.hark -= dt) <= 0) this.sound('screech', m.x, m.z, 0);
+        return;
+      }
       m.a = 1;
       const there = this.follow(m, m.to.x, m.to.z, c.speed * this.pace, dt);
       if (there || dist(m.x, m.z, m.to.x, m.to.z) < 0.8) { m.mode = 'search'; m.at = m.to; m.t = 0; m.to = null; }
@@ -95,10 +102,17 @@ export const monsterRules = {
     }
     if (m.mode === 'search') {
       m.a = 1;
-      if (m.t > c.giveUp) { m.mode = 'wander'; m.to = null; return; }
+      if (this.sniffs(m, dt)) return;
+      if (m.t > c.giveUp) {
+        // Sometimes it only walks off far enough for you to think so. No clicks: that is how you tell.
+        m.sniffed = null; m.to = null; m.mode = 'wander';
+        if (this.r.chance(TUNE.hunt.lurkChance)) { const a = yawTo(m.x, m.z, 0, 0) + this.r.range(-0.6, 0.6), f = forward(a); m.mode = 'lurk'; m.t = 0; m.path = null; m.to = { x: m.x + f.x * 13, z: m.z + f.z * 13 }; }
+        return;
+      }
       if (!m.to || this.follow(m, m.to.x, m.to.z, c.wander, dt)) m.to = { x: m.at.x + this.r.range(-4, 4), z: m.at.z + this.r.range(-4, 4) };
       return;
     }
+    if (m.mode === 'lurk') { m.a = 4; if (m.t > TUNE.hunt.lurkFor) { m.mode = 'wander'; m.to = null; } else if (m.to && this.follow(m, m.to.x, m.to.z, c.wander * 1.3, dt)) m.to = null; return; }
     if (m.cool <= 6) m.a = 0;
     if (!m.to || this.follow(m, m.to.x, m.to.z, c.wander * this.pace, dt)) {
       // It drifts towards wherever people are, without knowing exactly where.
@@ -106,6 +120,23 @@ export const monsterRules = {
       m.to = this.r.chance(0.6) ? { x: clamp(p.x + this.r.range(-spread, spread), -175, 175), z: clamp(p.z + this.r.range(-spread, spread), -175, 175) } : this.farSpot(20, 150);
       m.path = null;
     }
+  },
+
+  // It has lost you, but it is close. It comes right up and smells the air in front of your face.
+  // Keep still and quiet and it goes. It never does it twice to the same person in one search.
+  sniffs(m, dt) {
+    const s = m.sniff;
+    if (!s) {
+      const p = this.living.find(p => p.l === 0 && p.quiet > 0.65 && !m.sniffed?.includes(p.id) && dist(p.x, p.z, m.x, m.z) < TUNE.hunt.sniffAt && !wallsBetween(this.town, p.x, p.z, m.x, m.z));
+      if (!p) return false;
+      m.sniff = { id: p.id, t: 0, breath: 0 }; (m.sniffed ||= []).push(p.id); m.path = null; return true;
+    }
+    const p = this.players.get(s.id); s.t += dt;
+    if (!p?.alive || p.l !== 0 || s.t > TUNE.hunt.sniffFor || dist(p.x, p.z, m.x, m.z) > 5) { m.sniff = null; m.to = null; return false; }
+    m.a = 5; m.yaw = yawTo(m.x, m.z, p.x, p.z);
+    const d = dist(m.x, m.z, p.x, p.z); if (d > 1.75) { const k = Math.min(d - 1.75, 0.8 * dt) / d; m.x += (p.x - m.x) * k; m.z += (p.z - m.z) * k; }
+    if ((s.breath -= dt) <= 0) { s.breath = 1.1; this.event('snd', m.x, m.z, { k: 'sniff', l: 0 }, 12); }
+    return true;
   },
 
   // Anything bright out of doors. Roofs hide you.

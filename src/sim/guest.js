@@ -200,7 +200,11 @@ export const guestRules = {
       if (houseAt(this.town, x, z)) { x = p.x - f.x * d * 1.6; z = p.z - f.z * d * 1.6; }
       Object.assign(g, { here: true, seen: true, x, z, path: null }); g.alone.clear();
     }
-    this.follow(g, p.x, p.z, dist(p.x, p.z, g.x, g.z) > 9 ? 3 : 1.5, dt);
+    // It only comes on while nobody is looking. Stare too long and it isn't there any more, which is worse.
+    if (this.watchedNow(g.x, g.z)) {
+      g.yaw = yawTo(g.x, g.z, p.x, p.z); g.stared = (g.stared || 0) + dt;
+      if (g.stared > 7 && dist(p.x, p.z, g.x, g.z) > 5) { g.stared = 0; g.here = g.seen = false; }
+    } else { g.stared = Math.max(0, (g.stared || 0) - dt * 0.5); this.follow(g, p.x, p.z, dist(p.x, p.z, g.x, g.z) > 9 ? 4.2 : 2, dt); }
     this.takeIfAlone(dt, 12);
   },
   // Alone with it for twenty seconds, and not looking at it.

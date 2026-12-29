@@ -67,3 +67,5 @@ input[type=range] { accent-color: #a89a6c; width: 11em; vertical-align: middle; 
 
 /* the morning outside is bright, and the words on it are pale */
 .report::before { content: ''; position: fixed; inset: 0; z-index: -1; background: linear-gradient(90deg, #000b, #0006 45%, #0000 75%); }
+
+.mictest { margin-bottom: 1.4rem; max-width: 24em; } .mictest button { display: block; } .miclevel { height: 3px; margin: .5rem 0; background: #ffffff22; } .miclevel i { display: block; height: 100%; width: 0; background: #b9c9a4; }
